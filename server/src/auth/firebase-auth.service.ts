@@ -1,0 +1,167 @@
+import {
+  Injectable,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { applicationDefault, cert, getApps, initializeApp } from 'firebase-admin/app';
+import { getAuth, DecodedIdToken } from 'firebase-admin/auth';
+import { PrismaService } from '../prisma.service';
+import { FirebaseTokenPayload } from './auth.types';
+
+@Injectable()
+export class FirebaseAuthService {
+  constructor(
+    private readonly config: ConfigService,
+    private readonly prisma: PrismaService,
+  ) {
+    if (!getApps().length) {
+      const projectId = this.config.get<string>('FIREBASE_PROJECT_ID');
+      const clientEmail = this.config.get<string>('FIREBASE_CLIENT_EMAIL');
+      const privateKey = this.config
+        .get<string>('FIREBASE_PRIVATE_KEY')
+        ?.replace(/\\n/g, '\n');
+
+      if (projectId && clientEmail && privateKey) {
+        initializeApp({
+          credential: cert({ projectId, clientEmail, privateKey }),
+          projectId,
+        });
+      } else if (this.config.get<string>('GOOGLE_APPLICATION_CREDENTIALS')) {
+        initializeApp({ credential: applicationDefault() });
+      }
+    }
+  }
+
+  async verifyAndSync(idToken: string): Promise<FirebaseTokenPayload> {
+    if (!getApps().length) {
+      throw new ServiceUnavailableException(
+        'Firebase Admin SDK credentials are not configured',
+      );
+    }
+
+    let decoded: DecodedIdToken;
+    try {
+      decoded = await getAuth().verifyIdToken(idToken, false);
+    } catch {
+      throw new UnauthorizedException(
+        'Invalid, expired, revoked, disabled, or deleted Firebase account',
+      );
+    }
+
+    const uid = decoded.uid;
+    if (!uid) {
+      throw new UnauthorizedException('Firebase ID token is missing uid');
+    }
+
+    let user = await this.prisma.user.findUnique({
+      where: { firebaseUid: uid },
+      include: {
+        roles: {
+          include: {
+            role: {
+              include: { permissions: { include: { permission: true } } },
+            },
+          },
+        },
+      },
+    });
+
+    if (!user) {
+      const email = typeof decoded.email === 'string' ? decoded.email : null;
+      if (email) {
+        user = await this.prisma.user.findFirst({
+          where: { email },
+          include: {
+            roles: {
+              include: {
+                role: {
+                  include: { permissions: { include: { permission: true } } },
+                },
+              },
+            },
+          },
+        });
+        if (user) {
+          user = await this.prisma.user.update({
+            where: { id: user.id },
+            data: {
+              firebaseUid: uid,
+              emailVerifiedAt: decoded.email_verified
+                ? new Date()
+                : user.emailVerifiedAt,
+            },
+            include: {
+              roles: {
+                include: {
+                  role: {
+                    include: { permissions: { include: { permission: true } } },
+                  },
+                },
+              },
+            },
+          });
+        }
+      }
+
+      if (!user) {
+        const profile = await this.prisma.$queryRawUnsafe<Array<{ id: string }>>(
+          'SELECT id FROM public.profiles WHERE id = $1 LIMIT 1',
+          uid,
+        );
+
+        user = await this.prisma.user.create({
+          data: {
+            firebaseUid: uid,
+            email,
+            status: 'ACTIVE',
+            emailVerifiedAt: decoded.email_verified ? new Date() : null,
+          },
+          include: {
+            roles: {
+              include: {
+                role: {
+                  include: { permissions: { include: { permission: true } } },
+                },
+              },
+            },
+          },
+        });
+
+        await this.prisma.auditLog.create({
+          data: {
+            userId: user.id,
+            action: profile.length
+              ? 'firebase.user.linked_existing_profile'
+              : 'firebase.user.created',
+            resource: 'profile',
+            metadata: { uid },
+          },
+        });
+      }
+    }
+
+    if (user.status === 'DISABLED' || user.status === 'LOCKED') {
+      throw new UnauthorizedException('Account unavailable');
+    }
+
+    const roles = user.roles.map(({ role }) => role.name);
+    const permissions = [
+      ...new Set(
+        user.roles.flatMap(({ role }) =>
+          role.permissions.map(({ permission }) => permission.name),
+        ),
+      ),
+    ];
+
+    return {
+      sub: uid,
+      uid,
+      email: typeof decoded.email === 'string' ? decoded.email : undefined,
+      emailVerified: Boolean(decoded.email_verified),
+      databaseUserId: user.id,
+      roles,
+      permissions,
+    };
+  }
+}
