@@ -1,15 +1,16 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { JwtModule } from '@nestjs/jwt';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
-import { JwtStrategy } from './jwt.strategy';
-import { PasswordPolicyService } from './password-policy.service';
+import { FirebaseAuthService } from './firebase-auth.service';
+import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { MfaController } from './mfa.controller';
+import { MfaService } from './mfa.service';
 
 @Module({
-  imports: [ConfigModule, JwtModule.register({})],
-  controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, PasswordPolicyService],
-  exports: [AuthService],
+  imports: [ConfigModule],
+  controllers: [AuthController, MfaController],
+  providers: [AuthService, FirebaseAuthService, JwtAuthGuard, MfaService],
+  exports: [AuthService, FirebaseAuthService, JwtAuthGuard],
 })
 export class AuthModule {}

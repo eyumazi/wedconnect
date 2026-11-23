@@ -9,7 +9,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:wedconnect/services/backend_client.dart';
 
 class QRCodeGeneratorScreen extends StatefulWidget {
   final String guestId;
@@ -29,7 +29,7 @@ class _QRCodeGeneratorScreenState extends State<QRCodeGeneratorScreen> {
   String? qrData;
   bool isLoading = true;
 
-  final supabase = Supabase.instance.client;
+  final backend = BackendClient.instance;
   final uid = FirebaseAuth.instance.currentUser!.uid;
 
   @override
@@ -61,7 +61,7 @@ class _QRCodeGeneratorScreenState extends State<QRCodeGeneratorScreen> {
   Future<void> _generateInvitationQRCode() async {
     try {
       // Get full guest info to embed in QR
-      final guestResponse = await supabase
+      final guestResponse = await backend
           .from('guests')
           .select('id, guest_name, phone_number')
           .eq('id', widget.guestId)
@@ -79,7 +79,7 @@ class _QRCodeGeneratorScreenState extends State<QRCodeGeneratorScreen> {
       final qrDataString = json.encode(qrPayload);
 
       // Store this QR data in the guest's record
-      await supabase
+      await backend
           .from('guests')
           .update({'invitation_token': qrDataString})
           .eq('id', widget.guestId);
@@ -98,7 +98,7 @@ class _QRCodeGeneratorScreenState extends State<QRCodeGeneratorScreen> {
   Future<void> _updateInvitationSentStatus() async {
     try {
       // Update multiple fields when invitation is sent
-      await supabase
+      await backend
           .from('guests')
           .update({
             'invitation_sent': true, // Mark as sent

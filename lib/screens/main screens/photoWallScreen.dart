@@ -4,9 +4,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart' show GoogleFonts;
 import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../Util.dart' show pickImage;
+import 'package:wedconnect/services/backend_client.dart';
 
 class PhotoWallScreen extends StatefulWidget {
   final bool isHost; // Determine if user is host or guest
@@ -19,7 +19,7 @@ class PhotoWallScreen extends StatefulWidget {
 }
 
 class _PhotoWallScreenState extends State<PhotoWallScreen> {
-  final supabase = Supabase.instance.client;
+  final backend = BackendClient.instance;
   final firebaseAuth = FirebaseAuth.instance;
   late Future<List<Map<String, dynamic>>> _memoriesFuture;
   late Future<Map<String, dynamic>?> _currentUserFuture;
@@ -47,7 +47,7 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
 
   Future<Map<String, dynamic>?> _fetchHostProfile() async {
     try {
-      final response = await supabase
+      final response = await backend
           .from('profiles')
           .select('id, avatar_url')
           .eq('id', _hostUserId!)
@@ -61,7 +61,7 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
 
   Future<Map<String, dynamic>?> _fetchCurrentGuest() async {
     try {
-      final response = await supabase
+      final response = await backend
           .from('guests')
           .select('id, guest_name, guest_photo_url, user_id')
           .eq('id', widget.guestId!)
@@ -78,7 +78,7 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
   _fetchAllMemoriesForCurrentWedding() async {
     try {
       // First, get the host ID for this guest
-      final guestInfo = await supabase
+      final guestInfo = await backend
           .from('guests')
           .select('user_id')
           .eq('id', widget.guestId!)
@@ -87,7 +87,7 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
       final hostUserId = guestInfo['user_id'] as String;
 
       // Get all memories from guests invited by this host
-      final response = await supabase
+      final response = await backend
           .from('memories')
           .select('''
             id,
@@ -119,7 +119,7 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
   // Fetch only memories from guests invited by this host
   Future<List<Map<String, dynamic>>> _fetchHostMemories() async {
     try {
-      final response = await supabase
+      final response = await backend
           .from('memories')
           .select('''
             id,
@@ -212,7 +212,7 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
 
     try {
       // First verify this memory belongs to the current guest
-      final memory = await supabase
+      final memory = await backend
           .from('memories')
           .select('guest_id')
           .eq('id', memoryId)
@@ -228,7 +228,7 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
         return;
       }
 
-      await supabase.from('memories').delete().eq('id', memoryId);
+      await backend.from('memories').delete().eq('id', memoryId);
 
       setState(() {
         _memoriesFuture = _fetchAllMemoriesForCurrentWedding();
@@ -657,7 +657,9 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
                       ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(15),
-                        side: BorderSide(color: Colors.white.withValues(alpha: 0.3)),
+                        side: BorderSide(
+                          color: Colors.white.withValues(alpha: 0.3),
+                        ),
                       ),
                     ),
                   ),
@@ -774,8 +776,9 @@ class _AddMemoryOverlayState extends State<_AddMemoryOverlay> {
   Future<String?> _uploadMemoryImage(Uint8List image) async {
     final timestamp = DateTime.now().millisecondsSinceEpoch;
     final path = 'memory_${widget.guestId}_$timestamp.jpg';
+    final backend = BackendClient.instance;
 
-    await Supabase.instance.client.storage
+    await backend.storage
         .from('memories')
         .uploadBinary(
           path,
@@ -783,7 +786,7 @@ class _AddMemoryOverlayState extends State<_AddMemoryOverlay> {
           fileOptions: const FileOptions(upsert: true),
         );
 
-    return Supabase.instance.client.storage.from('memories').getPublicUrl(path);
+    return backend.storage.from('memories').getPublicUrl(path);
   }
 
   Future<void> _submitMemory() async {
@@ -800,13 +803,13 @@ class _AddMemoryOverlayState extends State<_AddMemoryOverlay> {
     setState(() => _isLoading = true);
 
     try {
-      final supabase = Supabase.instance.client;
+      final backend = BackendClient.instance;
 
       // Upload image
       final imageUrl = await _uploadMemoryImage(_selectedImage!);
 
       // Create memory record
-      await supabase.from('memories').insert({
+      await backend.from('memories').insert({
         'guest_id': widget.guestId,
         'image_url': imageUrl,
         'caption': _captionController.text.trim().isNotEmpty

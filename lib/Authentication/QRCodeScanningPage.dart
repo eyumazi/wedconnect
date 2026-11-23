@@ -4,8 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:wedconnect/screens/main%20screens/GuestHomeScreen.dart';
+import 'package:wedconnect/services/backend_client.dart';
 
 class QRScanScreen extends StatefulWidget {
   const QRScanScreen({super.key});
@@ -16,7 +16,7 @@ class QRScanScreen extends StatefulWidget {
 
 class _QRScanScreenState extends State<QRScanScreen> {
   MobileScannerController cameraController = MobileScannerController();
-  final supabase = Supabase.instance.client;
+  final backend = BackendClient.instance;
   bool isProcessing = false;
   String? scannedResult;
   String? statusMessage;
@@ -31,7 +31,7 @@ class _QRScanScreenState extends State<QRScanScreen> {
   // Function to mark guest as arrived
   Future<void> _markGuestAsArrived(String guestId) async {
     try {
-      await supabase.rpc(
+      await backend.rpc(
         'mark_guest_arrived_by_id',
         params: {'guest_id_param': guestId},
       );
@@ -68,7 +68,7 @@ class _QRScanScreenState extends State<QRScanScreen> {
 
         if (guestId != null) {
           // Verify guest exists
-          final guestResponse = await supabase
+          final guestResponse = await backend
               .from('guests')
               .select()
               .eq('id', guestId)
@@ -98,7 +98,7 @@ class _QRScanScreenState extends State<QRScanScreen> {
         }
       }
 
-      final guestResponse = await supabase
+      final guestResponse = await backend
           .from('guests')
           .select()
           .eq('invitation_token', qrData)
@@ -126,7 +126,7 @@ class _QRScanScreenState extends State<QRScanScreen> {
         return;
       }
       try {
-        final response = await supabase.rpc(
+        final response = await backend.rpc(
           'mark_guest_arrived',
           params: {'qr_data_param': qrData},
         );

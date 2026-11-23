@@ -4,10 +4,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:wedconnect/Reusable%20components/Button2.dart';
 import 'package:wedconnect/Reusable%20components/CustomUploadingButton.dart';
 import 'package:wedconnect/Util.dart' show pickImage;
+import 'package:wedconnect/services/backend_client.dart';
 
 class Guestlistform extends StatefulWidget {
   const Guestlistform({super.key});
@@ -21,7 +21,7 @@ class _GuestlistformState extends State<Guestlistform> {
   final guestPhoneController = TextEditingController();
   final ImagePicker _imagePicker = ImagePicker();
 
-  final supabase = Supabase.instance.client;
+  final backend = BackendClient.instance;
   final uid = FirebaseAuth.instance.currentUser!.uid;
 
   Uint8List? guestPhoto;
@@ -89,7 +89,7 @@ class _GuestlistformState extends State<Guestlistform> {
     try {
       /// Upload photo if exists
       if (guestPhoto != null) {
-        await supabase.storage
+        await backend.storage
             .from('guest-photos')
             .uploadBinary(
               path,
@@ -97,10 +97,10 @@ class _GuestlistformState extends State<Guestlistform> {
               fileOptions: const FileOptions(upsert: true),
             );
       }
-      final photoUrl = supabase.storage.from('guest-photos').getPublicUrl(path);
+      final photoUrl = backend.storage.from('guest-photos').getPublicUrl(path);
 
       /// Insert guest
-      await supabase.from('guests').insert({
+      await backend.from('guests').insert({
         'user_id': uid,
         'guest_name': guestNameController.text,
         'phone_number': guestPhoneController.text,
@@ -135,7 +135,7 @@ class _GuestlistformState extends State<Guestlistform> {
     try {
       /// Upload photo if exists
       if (guestPhoto != null) {
-        await supabase.storage
+        await backend.storage
             .from('guest-photos')
             .uploadBinary(
               path,
@@ -143,10 +143,10 @@ class _GuestlistformState extends State<Guestlistform> {
               fileOptions: const FileOptions(upsert: true),
             );
       }
-      final photoUrl = supabase.storage.from('guest-photos').getPublicUrl(path);
+      final photoUrl = backend.storage.from('guest-photos').getPublicUrl(path);
 
       /// Insert guest
-      await supabase.from('guests').insert({
+      await backend.from('guests').insert({
         'user_id': uid,
         'guest_name': guestNameController.text,
         'phone_number': guestPhoneController.text,

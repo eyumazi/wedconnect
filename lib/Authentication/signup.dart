@@ -4,9 +4,10 @@ import 'package:get/get.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:wedconnect/Authentication/Wrapper.dart';
+import 'package:wedconnect/services/backend_client.dart';
 
 class Signup extends StatefulWidget {
-  const   Signup({super.key});
+  const Signup({super.key});
 
   @override
   State<Signup> createState() => _SignupState();
@@ -33,10 +34,10 @@ class _SignupState extends State<Signup> {
     setState(() => _isLoading = true);
 
     try {
-      await FirebaseAuth.instance.createUserWithEmailAndPassword(
-        email: email,
-        password: password,
-      );
+      final credential = await FirebaseAuth.instance
+          .createUserWithEmailAndPassword(email: email, password: password);
+      await credential.user?.sendEmailVerification();
+      await BackendAuth.instance.restoreSession();
 
       Get.snackbar(
         'Welcome to WedConnect!',

@@ -4,9 +4,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart' show GoogleFonts;
 import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../Util.dart' show pickImage;
+import 'package:wedconnect/services/backend_client.dart';
 
 class Signboardscreen extends StatefulWidget {
   final bool isHost; // Determine if user is host or guest
@@ -19,7 +19,7 @@ class Signboardscreen extends StatefulWidget {
 }
 
 class _SignboardscreenState extends State<Signboardscreen> {
-  final supabase = Supabase.instance.client;
+  final backend = BackendClient.instance;
   final firebaseAuth = FirebaseAuth.instance;
   late Future<List<Map<String, dynamic>>> _wishesFuture;
   late Future<Map<String, dynamic>?> _currentUserFuture;
@@ -46,7 +46,7 @@ class _SignboardscreenState extends State<Signboardscreen> {
 
   Future<Map<String, dynamic>?> _fetchHostProfile() async {
     try {
-      final response = await supabase
+      final response = await backend
           .from('profiles')
           .select('id, avatar_url')
           .eq('id', _hostUserId!)
@@ -60,7 +60,7 @@ class _SignboardscreenState extends State<Signboardscreen> {
 
   Future<Map<String, dynamic>?> _fetchCurrentGuest() async {
     try {
-      final response = await supabase
+      final response = await backend
           .from('guests')
           .select('id, guest_name, guest_photo_url, user_id')
           .eq('id', widget.guestId!)
@@ -76,7 +76,7 @@ class _SignboardscreenState extends State<Signboardscreen> {
   Future<List<Map<String, dynamic>>> _fetchAllWishesForCurrentWedding() async {
     try {
       // First, get the wedding ID for this guest
-      final guestInfo = await supabase
+      final guestInfo = await backend
           .from('guests')
           .select('user_id')
           .eq('id', widget.guestId!)
@@ -85,7 +85,7 @@ class _SignboardscreenState extends State<Signboardscreen> {
       final hostUserId = guestInfo['user_id'] as String;
 
       // Get all wishes from guests invited by this host
-      final response = await supabase
+      final response = await backend
           .from('sign_board_wishes')
           .select('''
             id,
@@ -117,7 +117,7 @@ class _SignboardscreenState extends State<Signboardscreen> {
   // Fetch only wishes from guests invited by this host
   Future<List<Map<String, dynamic>>> _fetchHostWishes() async {
     try {
-      final response = await supabase
+      final response = await backend
           .from('sign_board_wishes')
           .select('''
             id,
@@ -219,7 +219,7 @@ class _SignboardscreenState extends State<Signboardscreen> {
 
     try {
       // First verify this wish belongs to the current guest
-      final wish = await supabase
+      final wish = await backend
           .from('sign_board_wishes')
           .select('guest_id')
           .eq('id', wishId)
@@ -235,7 +235,7 @@ class _SignboardscreenState extends State<Signboardscreen> {
         return;
       }
 
-      await supabase.from('sign_board_wishes').delete().eq('id', wishId);
+      await backend.from('sign_board_wishes').delete().eq('id', wishId);
 
       setState(() {
         _wishesFuture = _fetchAllWishesForCurrentWedding();
@@ -475,7 +475,9 @@ class _SignboardscreenState extends State<Signboardscreen> {
                       ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(15),
-                        side: BorderSide(color: Colors.white.withValues(alpha: 0.3)),
+                        side: BorderSide(
+                          color: Colors.white.withValues(alpha: 0.3),
+                        ),
                       ),
                     ),
                   ),
@@ -604,8 +606,9 @@ class _WishFormOverlayState extends State<_WishFormOverlay> {
 
   Future<String?> _uploadWishImage(Uint8List image, String wishId) async {
     final path = 'wish_${widget.guestId}_$wishId.jpg';
+    final backend = BackendClient.instance;
 
-    await Supabase.instance.client.storage
+    await backend.storage
         .from('wishPostImage')
         .uploadBinary(
           path,
@@ -613,9 +616,7 @@ class _WishFormOverlayState extends State<_WishFormOverlay> {
           fileOptions: const FileOptions(upsert: true),
         );
 
-    return Supabase.instance.client.storage
-        .from('wishPostImage')
-        .getPublicUrl(path);
+    return backend.storage.from('wishPostImage').getPublicUrl(path);
   }
 
   Future<void> _submitWish() async {
@@ -632,14 +633,14 @@ class _WishFormOverlayState extends State<_WishFormOverlay> {
     setState(() => _isLoading = true);
 
     try {
-      final supabase = Supabase.instance.client;
+      final backend = BackendClient.instance;
 
       if (widget.isEditing && _editingWishId != null) {
         // EDIT FUNCTIONALITY - IMPLEMENTED
         // First, get the existing wish to preserve the image if not changing
         Map<String, dynamic>? existingWish;
         try {
-          existingWish = await supabase
+          existingWish = await backend
               .from('sign_board_wishes')
               .select('image_url')
               .eq('id', _editingWishId!)
@@ -668,7 +669,7 @@ class _WishFormOverlayState extends State<_WishFormOverlay> {
           updateData['image_url'] = existingWish['image_url'];
         }
         // Update the wish in database
-        await supabase
+        await backend
             .from('sign_board_wishes')
             .update(updateData)
             .eq('id', _editingWishId!);
@@ -681,7 +682,7 @@ class _WishFormOverlayState extends State<_WishFormOverlay> {
         );
       } else {
         // CREATE NEW WISH
-        final inserted = await supabase
+        final inserted = await backend
             .from('sign_board_wishes')
             .insert({
               'guest_id': widget.guestId,
@@ -696,7 +697,7 @@ class _WishFormOverlayState extends State<_WishFormOverlay> {
             inserted['id'],
           );
 
-          await supabase
+          await backend
               .from('sign_board_wishes')
               .update({'image_url': imageUrl})
               .eq('id', inserted['id']);

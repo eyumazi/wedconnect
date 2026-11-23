@@ -5,7 +5,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { AccessTokenPayload } from '../auth.types';
+import { FirebaseTokenPayload } from '../auth.types';
 import { ROLES_KEY } from '../roles.decorator';
 
 @Injectable()
@@ -19,7 +19,7 @@ export class RolesGuard implements CanActivate {
     ]);
     if (!required?.length) return true;
     const request = context.switchToHttp().getRequest<{
-      user?: AccessTokenPayload;
+      user?: FirebaseTokenPayload;
     }>();
     if (required.some((role) => request.user?.roles.includes(role))) return true;
     throw new ForbiddenException('Insufficient role');

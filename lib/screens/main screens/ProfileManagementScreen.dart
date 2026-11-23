@@ -7,8 +7,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:wedconnect/Util.dart' show OSMLocationService, pickImage;
+import 'package:wedconnect/services/backend_client.dart';
 
 class ProfileManagementScreen extends StatefulWidget {
   final Map<String, dynamic>? userProfile;
@@ -26,7 +26,7 @@ class ProfileManagementScreen extends StatefulWidget {
 }
 
 class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
-  final supabase = Supabase.instance.client;
+  final backend = BackendClient.instance;
   final uid = FirebaseAuth.instance.currentUser!.uid;
   final _imagePicker = ImagePicker();
 
@@ -182,8 +182,8 @@ class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
     try {
       final path = '$uid/profile_${DateTime.now().millisecondsSinceEpoch}.png';
 
-      // Upload to Supabase Storage
-      await supabase.storage
+      // Upload through NestJS storage
+      await backend.storage
           .from('profile-pictures')
           .uploadBinary(
             path,
@@ -192,7 +192,7 @@ class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
           );
 
       // Get public URL
-      final imageUrl = supabase.storage
+      final imageUrl = backend.storage
           .from('profile-pictures')
           .getPublicUrl(path);
 
@@ -223,7 +223,7 @@ class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
       final ext = _coverImageFile!.path.split('.').last;
       final path = '$uid/cover_${DateTime.now().millisecondsSinceEpoch}.$ext';
 
-      await supabase.storage
+      await backend.storage
           .from('wedding-covers')
           .upload(
             path,
@@ -231,7 +231,7 @@ class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
             fileOptions: const FileOptions(upsert: true),
           );
 
-      final imageUrl = supabase.storage
+      final imageUrl = backend.storage
           .from('wedding-covers')
           .getPublicUrl(path);
 
@@ -324,7 +324,7 @@ class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
       String? finalCoverImageUrl = await _uploadCoverImage();
 
       // Update profile
-      await supabase
+      await backend
           .from('profiles')
           .update({
             'role': _roleController.text,
@@ -335,7 +335,7 @@ class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
 
       // Update wedding info
       if (widget.weddingData != null) {
-        await supabase
+        await backend
             .from('weddings')
             .update({
               'groom_name': _groomNameController.text,

@@ -4,10 +4,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart' show GoogleFonts;
 import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:wedconnect/Reusable%20components/Button2.dart';
 import 'package:wedconnect/Util.dart';
 import 'package:wedconnect/screens/Form%20Screens/weddingInfo.dart';
+import 'package:wedconnect/services/backend_client.dart';
 
 class ProfileSetupScreen extends StatefulWidget {
   const ProfileSetupScreen({super.key});
@@ -20,7 +20,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   Uint8List? _image;
   String _role = 'groom';
 
-  final supabase = Supabase.instance.client;
+  final backend = BackendClient.instance;
   final uid = FirebaseAuth.instance.currentUser!.uid;
   bool _isUploading = false;
 
@@ -44,7 +44,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     final path = '$uid/profile.png';
 
     try {
-      await supabase.storage
+      await backend.storage
           .from('profile-pictures')
           .uploadBinary(
             path,
@@ -52,11 +52,11 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
             fileOptions: const FileOptions(upsert: true),
           );
 
-      final imageUrl = supabase.storage
+      final imageUrl = backend.storage
           .from('profile-pictures')
           .getPublicUrl(path);
 
-      await supabase.from('profiles').upsert({
+      await backend.from('profiles').upsert({
         'id': uid,
         'role': _role,
         'profile_image': imageUrl,

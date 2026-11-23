@@ -1,7 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:wedconnect/services/backend_client.dart';
 
 class ThankYouScreen extends StatefulWidget {
   final bool isHost;
@@ -24,7 +24,7 @@ class _ThankYouScreenState extends State<ThankYouScreen> {
   String? _coverUrl;
   String? _weddingName;
   String? _coupleNames;
-  final _supabase = Supabase.instance.client;
+  final _backend = BackendClient.instance;
   final _uid = FirebaseAuth.instance.currentUser?.uid;
 
   @override
@@ -63,7 +63,7 @@ class _ThankYouScreenState extends State<ThankYouScreen> {
 
   Future<void> _loadHostWeddingData() async {
     try {
-      final response = await _supabase
+      final response = await _backend
           .from('weddings')
           .select()
           .eq('user_id', _uid!)
@@ -98,7 +98,7 @@ class _ThankYouScreenState extends State<ThankYouScreen> {
       String? targetWeddingId = widget.weddingId;
 
       if (targetWeddingId == null && _uid != null) {
-        final guestResponse = await _supabase
+        final guestResponse = await _backend
             .from('guests')
             .select('wedding_id')
             .eq('guest_user_id', _uid)
@@ -110,7 +110,7 @@ class _ThankYouScreenState extends State<ThankYouScreen> {
       }
 
       if (targetWeddingId != null) {
-        final weddingResponse = await _supabase
+        final weddingResponse = await _backend
             .from('weddings')
             .select()
             .eq('id', targetWeddingId)
@@ -164,7 +164,7 @@ class _ThankYouScreenState extends State<ThankYouScreen> {
       if (weddingData.isNotEmpty) {
         final weddingId = weddingData[0]['id'];
 
-        await _supabase
+        await _backend
             .from('weddings')
             .update({'thank_you_text': _thankYouController.text.trim()})
             .eq('id', weddingId);

@@ -10,12 +10,12 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Request } from 'express';
-import { AccessTokenPayload } from '../auth/auth.types';
+import { FirebaseTokenPayload } from '../auth/auth.types';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { DataDto } from './dto/data.dto';
 import { DataService } from './data.service';
 
-type AuthenticatedRequest = Request & { user: AccessTokenPayload };
+type AuthenticatedRequest = Request & { user: FirebaseTokenPayload };
 
 @Controller()
 @UseGuards(JwtAuthGuard)

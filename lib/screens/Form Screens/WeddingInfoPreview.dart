@@ -5,8 +5,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:wedconnect/Reusable components/Button2.dart';
+import 'package:wedconnect/services/backend_client.dart';
 
 class WeddingPreviewScreen extends StatefulWidget {
   const WeddingPreviewScreen({super.key});
@@ -21,7 +21,7 @@ class _WeddingPreviewScreenState extends State<WeddingPreviewScreen> {
   bool isLoading = true;
   String errorMessage = '';
 
-  final supabase = Supabase.instance.client;
+  final backend = BackendClient.instance;
   final uid = FirebaseAuth.instance.currentUser!.uid;
 
   @override
@@ -38,7 +38,7 @@ class _WeddingPreviewScreenState extends State<WeddingPreviewScreen> {
       });
 
       // Fetch wedding data for the current user
-      final response = await supabase
+      final response = await backend
           .from('weddings')
           .select()
           .eq('user_id', uid)
@@ -317,7 +317,9 @@ class _WeddingPreviewScreenState extends State<WeddingPreviewScreen> {
                                 children: [
                                   Container(
                                     padding: EdgeInsets.all(12),
-                                    color: Color(0xFFFE96AF).withValues(alpha: 0.9),
+                                    color: Color(
+                                      0xFFFE96AF,
+                                    ).withValues(alpha: 0.9),
                                     child: Row(
                                       children: [
                                         Icon(Icons.map, color: Colors.white),

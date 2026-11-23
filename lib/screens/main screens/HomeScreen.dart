@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:google_sign_in/google_sign_in.dart' show GoogleSignIn;
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:wedconnect/Authentication/Wrapper.dart';
 import 'package:wedconnect/Reusable%20components/Button3.dart';
 import 'package:wedconnect/Reusable%20components/CustomUploadingButton.dart';
@@ -14,6 +13,7 @@ import 'package:wedconnect/Util.dart' show openGoogleMaps;
 import 'package:wedconnect/screens/Form%20Screens/ProfileSetup.dart';
 import 'package:wedconnect/screens/Form%20Screens/WeddingInfoPreview.dart';
 import 'package:wedconnect/screens/main%20screens/GuestListScreen.dart';
+import 'package:wedconnect/services/backend_client.dart';
 import 'package:wedconnect/screens/main%20screens/ProfileManagementScreen.dart';
 import 'package:wedconnect/screens/main%20screens/ThankYouScreen.dart';
 import 'package:wedconnect/screens/main%20screens/photoWallScreen.dart';
@@ -35,7 +35,7 @@ Future<void> signout() async {
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final user = FirebaseAuth.instance.currentUser;
-  final supabase = Supabase.instance.client;
+  final backend = BackendClient.instance;
   final uid = FirebaseAuth.instance.currentUser!.uid;
   List<dynamic> weddingData = [];
   Map<String, dynamic>? userProfile;
@@ -90,7 +90,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       });
 
       // Load user profile first
-      final profileResponse = await supabase
+      final profileResponse = await backend
           .from('profiles')
           .select('id, role, profile_image')
           .eq('id', uid)
@@ -102,7 +102,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
       if (userProfile != null) {
         // Fetches wedding data for the current user
-        final response = await supabase
+        final response = await backend
             .from('weddings')
             .select()
             .eq('user_id', uid)
@@ -605,7 +605,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               horizontal: 20,
                             ),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFF8E6EC).withValues(alpha: 0.4),
+                              color: const Color(
+                                0xFFF8E6EC,
+                              ).withValues(alpha: 0.4),
                               borderRadius: BorderRadius.circular(16),
                             ),
                             child: StreamBuilder(
@@ -773,9 +775,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               fontWeight: FontWeight.w700,
             ),
           ),
-      
+
           const SizedBox(height: 12),
-      
+
           /// VENUE NAME
           Text(
             venueName,
@@ -785,12 +787,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               fontWeight: FontWeight.w700,
             ),
           ),
-      
+
           const SizedBox(height: 6),
-      
+
           /// ADDRESS
           const SizedBox(height: 16),
-      
+
           /// MAP PREVIEW (FREE)
           if (_mapImageBytes != null)
             ClipRRect(
@@ -803,7 +805,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     width: double.infinity,
                     fit: BoxFit.cover,
                   ),
-      
+
                   /// Overlay
                   Positioned(
                     bottom: 8,

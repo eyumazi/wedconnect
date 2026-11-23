@@ -4,10 +4,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:wedconnect/Reusable%20components/CustomUploadingButton.dart';
 import 'package:wedconnect/Util.dart' show pickImage;
 import 'package:wedconnect/screens/main%20screens/QRCodeGeneratorScreen.dart';
+import 'package:wedconnect/services/backend_client.dart';
 
 enum ArrivalFilter { all, arrived, notArrived }
 
@@ -40,7 +40,7 @@ class _GuestScreenState extends State<GuestScreen> {
   final guestPhoneController = TextEditingController();
   final ImagePicker _imagePicker = ImagePicker();
 
-  final supabase = Supabase.instance.client;
+  final backend = BackendClient.instance;
   final uid = FirebaseAuth.instance.currentUser!.uid;
 
   Uint8List? guestPhoto;
@@ -209,14 +209,14 @@ class _GuestScreenState extends State<GuestScreen> {
       if (guestPhoto != null) {
         // Upload new photo
         final path = '$uid/guests/${DateTime.now().millisecondsSinceEpoch}.png';
-        await supabase.storage
+        await backend.storage
             .from('guest-photos')
             .uploadBinary(
               path,
               guestPhoto!,
               fileOptions: const FileOptions(upsert: true),
             );
-        photoUrl = supabase.storage.from('guest-photos').getPublicUrl(path);
+        photoUrl = backend.storage.from('guest-photos').getPublicUrl(path);
       } else if (isEditing && currentPhotoUrl != null) {
         // Keep existing photo when editing
         photoUrl = currentPhotoUrl;
@@ -224,7 +224,7 @@ class _GuestScreenState extends State<GuestScreen> {
 
       if (isEditing && editingGuestId != null) {
         /// Update existing guest
-        await supabase
+        await backend
             .from('guests')
             .update({
               'guest_name': guestNameController.text,
@@ -243,7 +243,7 @@ class _GuestScreenState extends State<GuestScreen> {
         );
       } else {
         /// Insert new guest
-        await supabase.from('guests').insert({
+        await backend.from('guests').insert({
           'user_id': uid,
           'guest_name': guestNameController.text,
           'phone_number': guestPhoneController.text,
@@ -322,7 +322,7 @@ class _GuestScreenState extends State<GuestScreen> {
 
     try {
       // Delete guest from database
-      await supabase
+      await backend
           .from('guests')
           .delete()
           .eq('id', guestId)
@@ -332,7 +332,7 @@ class _GuestScreenState extends State<GuestScreen> {
       if (photoUrl != null && photoUrl.isNotEmpty) {
         try {
           final fileName = photoUrl.split('/').last;
-          await supabase.storage.from('guest-photos').remove([
+          await backend.storage.from('guest-photos').remove([
             '$uid/guests/$fileName',
           ]);
         } catch (e) {
@@ -381,7 +381,7 @@ class _GuestScreenState extends State<GuestScreen> {
   }
 
   Future<List<dynamic>> fetchGuests() async {
-    return await supabase
+    return await backend
         .from('guests')
         .select()
         .eq('user_id', uid)

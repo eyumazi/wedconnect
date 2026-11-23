@@ -2,12 +2,12 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:wedconnect/Authentication/ForgotPassword.dart';
 import 'package:wedconnect/Authentication/QRCodeScanningPage.dart';
 import 'package:wedconnect/Authentication/signup.dart';
 import 'package:wedconnect/screens/Form%20Screens/ProfileSetup.dart';
 import 'package:wedconnect/screens/main%20screens/HomeScreen.dart';
+import 'package:wedconnect/services/backend_client.dart';
 
 class Login extends StatefulWidget {
   const Login({super.key});
@@ -41,11 +41,11 @@ class _LoginState extends State<Login> {
       final user = FirebaseAuth.instance.currentUser;
 
       if (user != null) {
-        final supabase = Supabase.instance.client;
+        final backend = BackendClient.instance;
         final String userId = user.uid;
 
         try {
-          final response = await supabase
+          final response = await backend
               .from('profiles')
               .select('id')
               .eq('id', userId)

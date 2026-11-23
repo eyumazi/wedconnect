@@ -1,13 +1,9 @@
-export interface AccessTokenPayload {
+export interface FirebaseTokenPayload {
   sub: string;
-  email: string;
+  uid: string;
+  email?: string;
+  emailVerified: boolean;
+  databaseUserId: string;
   roles: string[];
   permissions: string[];
-  type: 'access';
-}
-
-export interface RefreshTokenPayload {
-  sub: string;
-  jti: string;
-  type: 'refresh';
 }

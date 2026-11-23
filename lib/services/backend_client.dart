@@ -98,7 +98,7 @@ class BackendAuth {
   }
 
   Future<void> signOut() async {
-    await GoogleSignIn.instance.signOut();
+    await GoogleSignIn().signOut();
     await FirebaseAuth.instance.signOut();
     currentUser = null;
   }
@@ -109,27 +109,19 @@ class BackendAuth {
       currentUser = null;
       return;
     }
-    try {
-      await firebaseUser.reload();
-      final response = await BackendClient.instance.request('GET', '/auth/me');
-      if (response.statusCode >= 300) {
-        await signOut();
-        return;
-      }
-      final data = BackendClient.decode(response);
-      currentUser = BackendUser(
-        uid: data['id'] as String,
-        email: data['email'] as String,
-        emailVerified: data['emailVerified'] as bool? ?? true,
-      );
-    } catch (e) {
-      // If backend is temporarily unreachable or offline, maintain the Firebase user session
-      currentUser = BackendUser(
-        uid: firebaseUser.uid,
-        email: firebaseUser.email ?? '',
-        emailVerified: firebaseUser.emailVerified,
-      );
+    await firebaseUser.reload();
+    final response = await BackendClient.instance.request('GET', '/auth/me');
+    if (response.statusCode >= 300) {
+      await signOut();
+      throw BackendAuthException(BackendClient.errorMessage(response));
     }
+    final data = BackendClient.decode(response);
+    currentUser = BackendUser(
+      uid: data['id'] as String,
+      email: data['email'] as String,
+      emailVerified:
+          data['emailVerified'] as bool? ?? firebaseUser.emailVerified,
+    );
   }
 
   Future<void> signInWithCredential(Object credential) {
@@ -235,7 +227,8 @@ class BackendClient {
     if (rawUrl == null) return '';
     String? url;
     if (rawUrl is Map) {
-      url = rawUrl['url']?.toString() ??
+      url =
+          rawUrl['url']?.toString() ??
           rawUrl['image_url']?.toString() ??
           rawUrl['guest_photo_url']?.toString() ??
           rawUrl['profile_image']?.toString() ??
@@ -249,12 +242,6 @@ class BackendClient {
     if (url == null || url.trim().isEmpty) return '';
     final trimmed = url.trim();
     if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-      final supabaseMatch = RegExp(
-        r'https://[^/]+\.supabase\.co/storage/v1/object/public/(.+)$',
-      ).firstMatch(trimmed);
-      if (supabaseMatch != null) {
-        return '${BackendClient.instance.baseUrl}/storage/presigned-download/${supabaseMatch.group(1)}';
-      }
       return trimmed;
     }
     if (trimmed.startsWith('/')) {
@@ -344,20 +331,26 @@ class BackendQuery implements Future<dynamic> {
   Stream<dynamic> asStream() => _delegate.asStream();
 
   @override
-  Future<dynamic> catchError(Function onError, {bool Function(Object error)? test}) =>
-      _delegate.catchError(onError, test: test);
+  Future<dynamic> catchError(
+    Function onError, {
+    bool Function(Object error)? test,
+  }) => _delegate.catchError(onError, test: test);
 
   @override
-  Future<R> then<R>(FutureOr<R> Function(dynamic value) onValue, {Function? onError}) =>
-      _delegate.then(onValue, onError: onError);
+  Future<R> then<R>(
+    FutureOr<R> Function(dynamic value) onValue, {
+    Function? onError,
+  }) => _delegate.then(onValue, onError: onError);
 
   @override
   Future<dynamic> whenComplete(FutureOr<void> Function() action) =>
       _delegate.whenComplete(action);
 
   @override
-  Future<dynamic> timeout(Duration timeLimit, {FutureOr<dynamic> Function()? onTimeout}) =>
-      _delegate.timeout(timeLimit, onTimeout: onTimeout);
+  Future<dynamic> timeout(
+    Duration timeLimit, {
+    FutureOr<dynamic> Function()? onTimeout,
+  }) => _delegate.timeout(timeLimit, onTimeout: onTimeout);
 
   Future<dynamic> _execute({bool single = false, bool required = false}) async {
     final query = <String, String>{

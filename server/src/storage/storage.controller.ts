@@ -41,14 +41,14 @@ export class StorageController {
       .then((url) => ({ url, key: dto.key }));
   }
 
-  @Post('presigned-download/:key(*)')
+  @Post('presigned-download/*key')
   presignedDownload(@Param('key') key: string) {
     return this.storage
       .getPresignedDownloadUrl(key)
       .then((url) => ({ url, key }));
   }
 
-  @Delete(':key(*)')
+  @Delete('*key')
   async delete(@Param('key') key: string): Promise<{ deleted: true }> {
     await this.storage.deleteFile(key);
     return { deleted: true };

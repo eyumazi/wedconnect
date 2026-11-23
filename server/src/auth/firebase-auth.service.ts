@@ -42,7 +42,7 @@ export class FirebaseAuthService {
 
     let decoded: DecodedIdToken;
     try {
-      decoded = await getAuth().verifyIdToken(idToken, false);
+      decoded = await getAuth().verifyIdToken(idToken, true);
     } catch {
       throw new UnauthorizedException(
         'Invalid, expired, revoked, disabled, or deleted Firebase account',

@@ -4,13 +4,13 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:wedconnect/Authentication/Wrapper.dart';
 import 'package:wedconnect/Reusable%20components/Button3.dart';
 import 'package:wedconnect/Reusable%20components/CustomUploadingButton.dart';
 import 'package:wedconnect/Util.dart' show openGoogleMaps;
 import 'package:wedconnect/screens/main%20screens/ThankYouScreen.dart';
 import 'package:wedconnect/screens/main%20screens/photoWallScreen.dart';
+import 'package:wedconnect/services/backend_client.dart';
 import 'package:wedconnect/screens/main%20screens/signBoardScreen.dart';
 
 class GuestHomeScreen extends StatefulWidget {
@@ -28,7 +28,7 @@ Future<void> guestSignout() async {
 }
 
 class _GuestHomeScreenState extends State<GuestHomeScreen> {
-  final supabase = Supabase.instance.client;
+  final backend = BackendClient.instance;
   List<dynamic> weddingData = [];
   bool isLoading = true;
   String errorMessage = '';
@@ -68,7 +68,7 @@ class _GuestHomeScreenState extends State<GuestHomeScreen> {
   Future<void> _loadGuestIdFromToken() async {
     if (guestToken != null) {
       try {
-        final guestResponse = await supabase
+        final guestResponse = await backend
             .from('guests')
             .select('id, guest_name')
             .eq('invitation_token', guestToken!)
@@ -90,7 +90,7 @@ class _GuestHomeScreenState extends State<GuestHomeScreen> {
   Future<void> _loadGuestInfo() async {
     if (_guestId != null) {
       try {
-        final guestResponse = await supabase
+        final guestResponse = await backend
             .from('guests')
             .select('guest_name')
             .eq('id', _guestId!)
@@ -142,7 +142,7 @@ class _GuestHomeScreenState extends State<GuestHomeScreen> {
         errorMessage = '';
       });
 
-      final response = await supabase
+      final response = await backend
           .from('weddings')
           .select()
           .order('created_at', ascending: false)
@@ -469,7 +469,9 @@ class _GuestHomeScreenState extends State<GuestHomeScreen> {
                               horizontal: 20,
                             ),
                             decoration: BoxDecoration(
-                              color: const Color(0xFFF8E6EC).withValues(alpha: 0.4),
+                              color: const Color(
+                                0xFFF8E6EC,
+                              ).withValues(alpha: 0.4),
                               borderRadius: BorderRadius.circular(16),
                             ),
                             child: StreamBuilder(
@@ -660,9 +662,9 @@ class _GuestHomeScreenState extends State<GuestHomeScreen> {
               fontWeight: FontWeight.w700,
             ),
           ),
-      
+
           const SizedBox(height: 12),
-      
+
           /// VENUE NAME
           Text(
             venueName,
@@ -672,11 +674,11 @@ class _GuestHomeScreenState extends State<GuestHomeScreen> {
               fontWeight: FontWeight.w700,
             ),
           ),
-      
+
           const SizedBox(height: 6),
-      
+
           const SizedBox(height: 16),
-      
+
           if (_mapImageBytes != null)
             ClipRRect(
               borderRadius: BorderRadius.circular(16),
@@ -688,7 +690,7 @@ class _GuestHomeScreenState extends State<GuestHomeScreen> {
                     width: double.infinity,
                     fit: BoxFit.cover,
                   ),
-      
+
                   /// Overlay
                   Positioned(
                     bottom: 8,

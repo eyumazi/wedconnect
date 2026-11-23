@@ -4,10 +4,10 @@ import 'dart:typed_data';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:wedconnect/Reusable components/Button2.dart';
 import 'package:wedconnect/Util.dart';
 import 'package:wedconnect/screens/Form%20Screens/CoverPhotoUploadingScreen.dart';
+import 'package:wedconnect/services/backend_client.dart';
 
 class WeddingInfo extends StatefulWidget {
   const WeddingInfo({super.key});
@@ -28,7 +28,7 @@ class _WeddingInfoState extends State<WeddingInfo> {
   double? venueLng;
   Uint8List? _mapImageBytes;
 
-  final supabase = Supabase.instance.client;
+  final backend = BackendClient.instance;
   final uid = FirebaseAuth.instance.currentUser!.uid;
 
   Uint8List? _image;
@@ -53,7 +53,7 @@ class _WeddingInfoState extends State<WeddingInfo> {
     }
 
     try {
-      await supabase.from('weddings').insert({
+      await backend.from('weddings').insert({
         'user_id': uid,
         'groom_name': groomController.text,
         'bride_name': brideController.text,

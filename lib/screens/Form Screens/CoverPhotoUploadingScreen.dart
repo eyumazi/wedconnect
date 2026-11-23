@@ -5,8 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:wedconnect/screens/main%20screens/HomeScreen.dart';
+import 'package:wedconnect/services/backend_client.dart';
 
 class WeddingCoverUpload extends StatefulWidget {
   const WeddingCoverUpload({super.key});
@@ -16,7 +16,7 @@ class WeddingCoverUpload extends StatefulWidget {
 }
 
 class _WeddingCoverUploadState extends State<WeddingCoverUpload> {
-  final supabase = Supabase.instance.client;
+  final backend = BackendClient.instance;
   final uid = FirebaseAuth.instance.currentUser!.uid;
 
   File? coverImage;
@@ -43,18 +43,18 @@ class _WeddingCoverUploadState extends State<WeddingCoverUpload> {
     final path = '$uid/cover.$ext';
 
     try {
-      await supabase.storage
+      await backend.storage
           .from('wedding-covers')
           .upload(
             path,
             coverImage!,
             fileOptions: const FileOptions(upsert: true),
           );
-      final imageUrl = supabase.storage
+      final imageUrl = backend.storage
           .from('wedding-covers')
           .getPublicUrl(path);
 
-      await supabase
+      await backend
           .from('weddings')
           .update({'cover_image_url': imageUrl})
           .eq('user_id', uid);
