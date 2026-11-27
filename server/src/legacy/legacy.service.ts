@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 
 const TABLES = new Set([
@@ -49,7 +50,8 @@ export class LegacyService {
     values.push(userId);
     clauses.push(this.ownerClause(table, values.length));
     const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
-    const safeOrder = order && /^[A-Za-z_]+$/.test(order) ? order : 'created_at';
+    const safeOrder =
+      order && /^[A-Za-z_]+$/.test(order) ? order : 'created_at';
     const rowLimit = limit && limit > 0 && limit <= 100 ? `LIMIT ${limit}` : '';
 
     let selectClause = 'SELECT t.*';
@@ -81,6 +83,7 @@ export class LegacyService {
   async mutate(
     table: string,
     userId: string,
+    actorUserId: string,
     method: string,
     body: Record<string, unknown> | undefined,
     filters: Record<string, string>,
@@ -88,8 +91,8 @@ export class LegacyService {
     this.assertTable(table);
     const data = { ...(body ?? {}) };
     if (method === 'POST') {
-      if (table === 'profiles' && data.id == null) data.id = userId;
-      if ((table === 'weddings' || table === 'guests') && data.user_id == null) {
+      if (table === 'profiles') data.id = userId;
+      if (table === 'weddings' || table === 'guests') {
         data.user_id = userId;
       }
       if (
@@ -109,8 +112,10 @@ export class LegacyService {
         }
       }
     }
-    const entries = Object.entries(data).filter(([field]) =>
-      /^[A-Za-z_]+$/.test(field),
+    const entries = Object.entries(data).filter(
+      ([field]) =>
+        /^[A-Za-z_]+$/.test(field) &&
+        (method === 'POST' || (field !== 'id' && field !== 'user_id')),
     );
     if (!entries.length && method !== 'DELETE') {
       throw new BadRequestException('Request data is required');
@@ -118,12 +123,18 @@ export class LegacyService {
     if (method === 'POST') {
       const values = entries.map(([, value]) => value);
       const columns = entries.map(([field]) => `"${field}"`).join(', ');
-      const placeholders = entries.map((_, index) => `$${index + 1}`).join(', ');
-      const rows = await this.prisma.$queryRawUnsafe(
-        `INSERT INTO public."${table}" (${columns}) VALUES (${placeholders}) RETURNING *`,
-        ...values,
-      );
-      return (rows as unknown[])[0];
+      const placeholders = entries
+        .map((_, index) => `$${index + 1}`)
+        .join(', ');
+      return this.prisma.$transaction(async (tx) => {
+        const rows = await tx.$queryRawUnsafe(
+          `INSERT INTO public."${table}" (${columns}) VALUES (${placeholders}) RETURNING *`,
+          ...values,
+        );
+        const record = (rows as Array<Record<string, unknown>>)[0];
+        await this.auditMutation(tx, actorUserId, table, 'created', record?.id);
+        return record;
+      });
     }
     const values: unknown[] = [];
     const whereEntries = Object.entries(filters).filter(([field]) =>
@@ -137,10 +148,14 @@ export class LegacyService {
     where.push(this.ownerClause(table, values.length));
     const whereSql = where.join(' AND ');
     if (method === 'DELETE') {
-      await this.prisma.$executeRawUnsafe(
-        `DELETE FROM public."${table}" t WHERE ${whereSql}`,
-        ...values,
-      );
+      await this.prisma.$transaction(async (tx) => {
+        const count = await tx.$executeRawUnsafe(
+          `DELETE FROM public."${table}" t WHERE ${whereSql}`,
+          ...values,
+        );
+        if (!count) throw new NotFoundException('Record not found');
+        await this.auditMutation(tx, actorUserId, table, 'deleted', filters.id);
+      });
       return { deleted: true };
     }
     if (method === 'PATCH') {
@@ -149,11 +164,15 @@ export class LegacyService {
         setValues.push(value);
         return `"${field}" = $${values.length + setValues.length}`;
       });
-      await this.prisma.$executeRawUnsafe(
-        `UPDATE public."${table}" SET ${set.join(', ')} WHERE ${whereSql}`,
-        ...values,
-        ...setValues,
-      );
+      await this.prisma.$transaction(async (tx) => {
+        const count = await tx.$executeRawUnsafe(
+          `UPDATE public."${table}" SET ${set.join(', ')} WHERE ${whereSql}`,
+          ...values,
+          ...setValues,
+        );
+        if (!count) throw new NotFoundException('Record not found');
+        await this.auditMutation(tx, actorUserId, table, 'updated', filters.id);
+      });
       return { updated: true };
     }
     throw new BadRequestException('Unsupported data operation');
@@ -168,13 +187,32 @@ export class LegacyService {
         return `t."user_id" = $${parameter}`;
       case 'memories':
       case 'sign_board_wishes':
-        return `(t."guest_id"::text = $${parameter} OR EXISTS (SELECT 1 FROM public."guests" owner_guest WHERE owner_guest."id" = t."guest_id" AND (owner_guest."user_id" = $${parameter} OR owner_guest."id"::text = $${parameter})))`;
+        return `EXISTS (SELECT 1 FROM public."guests" owner_guest WHERE owner_guest."id" = t."guest_id" AND owner_guest."user_id" = $${parameter})`;
       default:
         throw new ForbiddenException('Table is not exposed');
     }
   }
 
-  private transformUrls(data: any): any {
+  private async auditMutation(
+    tx: Prisma.TransactionClient,
+    actorUserId: string,
+    table: string,
+    operation: string,
+    recordId: unknown,
+  ): Promise<void> {
+    if (table !== 'profiles' && table !== 'guests') return;
+    const resource = table === 'profiles' ? 'profile' : 'guest';
+    await tx.auditLog.create({
+      data: {
+        userId: actorUserId,
+        action: `${resource}.${operation}`,
+        resource,
+        metadata: typeof recordId === 'string' ? { recordId } : undefined,
+      },
+    });
+  }
+
+  private transformUrls(data: unknown): unknown {
     if (!data) return data;
     if (typeof data === 'string') {
       const match = data.match(
@@ -189,9 +227,10 @@ export class LegacyService {
       return data.map((item) => this.transformUrls(item));
     }
     if (typeof data === 'object') {
-      const result: Record<string, any> = {};
-      for (const [k, v] of Object.entries(data)) {
-        result[k] = this.transformUrls(v);
+      const record = data as Record<string, unknown>;
+      const result: Record<string, unknown> = {};
+      for (const key of Object.keys(record)) {
+        result[key] = this.transformUrls(record[key]);
       }
       return result;
     }
@@ -199,6 +238,7 @@ export class LegacyService {
   }
 
   private assertTable(table: string): void {
-    if (!TABLES.has(table)) throw new ForbiddenException('Table is not exposed');
+    if (!TABLES.has(table))
+      throw new ForbiddenException('Table is not exposed');
   }
 }

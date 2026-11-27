@@ -35,8 +35,6 @@ model User {
   mfaFactors      MfaFactor[]
   recoveryCodes   MfaRecoveryCode[]
   auditLogs       AuditLog[]
-  profile         Profile?
-  weddings        Wedding[]
 }
 
 model Role {
@@ -122,55 +120,78 @@ model AuditLog {
 }
 
 model Profile {
-  id        String   @id @default(uuid()) @db.Uuid
-  userId    String   @unique @db.Uuid
-  firstName String?
-  lastName  String?
-  photoUrl  String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id           String    @id @db.Text
+  role         String?   @db.Text
+  profileImage String?   @map("profile_image") @db.Text
+  createdAt    DateTime? @default(now()) @map("created_at") @db.Timestamp(6)
+  updatedAt    DateTime? @default(now()) @map("updated_at") @db.Timestamptz(6)
+  weddings     Wedding[]
+
+  @@map("profiles")
 }
 
 model Wedding {
-  id              String          @id @default(uuid()) @db.Uuid
-  userId          String          @db.Uuid
-  data            Json
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
-  user            User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  guests          Guest[]
-  memories        Memory[]
-  signBoardWishes SignBoardWish[]
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        String?   @map("user_id") @db.Text
+  groomName     String    @map("groom_name") @db.Text
+  brideName     String    @map("bride_name") @db.Text
+  weddingName   String    @map("wedding_name") @db.Text
+  weddingDate   DateTime  @map("wedding_date") @db.Date
+  venueName     String?   @map("venue_name") @db.Text
+  venuePlaceId  String?   @map("venue_place_id") @db.Text
+  venueLat      Float?    @map("venue_lat")
+  venueLng      Float?    @map("venue_lng")
+  venueMapImage String?   @map("venue_map_image") @db.Text
+  createdAt     DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+  coverImageUrl String?   @map("cover_image_url") @db.Text
+  thankYouText  String?   @default("Thank you for celebrating with us on our special day! Your presence and warm wishes mean the world to us.") @map("thank_you_text") @db.Text
+  updatedAt     DateTime? @default(now()) @map("updated_at") @db.Timestamptz(6)
+  profile       Profile?  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
+  @@map("weddings")
 }
 
 model Guest {
-  id        String   @id @default(uuid()) @db.Uuid
-  weddingId String   @db.Uuid
-  data      Json
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  wedding   Wedding  @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  id               String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String          @map("user_id") @db.Text
+  guestName        String          @map("guest_name") @db.Text
+  phoneNumber      String?         @map("phone_number") @db.Text
+  guestPhotoUrl    String?         @map("guest_photo_url") @db.Text
+  createdAt        DateTime?       @default(now()) @map("created_at") @db.Timestamptz(6)
+  isArrived        Boolean?        @default(false) @map("is_arrived")
+  arrivalTime      DateTime?       @map("arrival_time") @db.Timestamptz(6)
+  qrCodeData       String?         @unique @map("qr_code_data") @db.Text
+  invitationToken  String?         @unique @map("invitation_token") @db.Text
+  invitationSent   Boolean?        @default(false) @map("invitation_sent")
+  invitationExpiry DateTime?       @map("invitation_expiry") @db.Timestamptz(6)
+  guestAccess      Boolean?        @default(false) @map("guest_access")
+  updatedAt        DateTime?       @default(now()) @map("updated_at") @db.Timestamptz(6)
+  memories         Memory[]
+  signBoardWishes  SignBoardWish[]
 
-  @@index([weddingId])
+  @@map("guests")
 }
 
 model Memory {
-  id        String   @id @default(uuid()) @db.Uuid
-  weddingId String   @db.Uuid
-  data      Json
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  wedding   Wedding  @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  guestId   String?   @map("guest_id") @db.Uuid
+  imageUrl  String    @map("image_url") @db.Text
+  caption   String?   @db.Text
+  createdAt DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime? @default(now()) @map("updated_at") @db.Timestamptz(6)
+  guest     Guest?    @relation(fields: [guestId], references: [id], onDelete: Cascade)
+
+  @@map("memories")
 }
 
 model SignBoardWish {
-  id        String   @id @default(uuid()) @db.Uuid
-  weddingId String   @db.Uuid
-  data      Json
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  wedding   Wedding  @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  guestId   String    @map("guest_id") @db.Uuid
+  message   String    @db.Text
+  imageUrl  String?   @map("image_url") @db.Text
+  createdAt DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime? @default(now()) @map("updated_at") @db.Timestamptz(6)
+  guest     Guest     @relation(fields: [guestId], references: [id], onDelete: Cascade)
+
+  @@map("sign_board_wishes")
 }

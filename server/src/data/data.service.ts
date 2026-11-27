@@ -1,148 +1,327 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Guest, Memory, Profile, SignBoardWish, Wedding } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 
-type DataRecord = Record<string, unknown> & {
-  id: string;
-  created_at: Date;
-  updated_at: Date;
+const requiredString = (
+  data: Record<string, unknown>,
+  field: string,
+): string => {
+  const value = data[field];
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new BadRequestException(`${field} is required`);
+  }
+  return value.trim();
 };
 
-const asJson = (value: Record<string, unknown>): Prisma.InputJsonObject =>
-  value as Prisma.InputJsonObject;
+const nullableString = (
+  data: Record<string, unknown>,
+  field: string,
+): string | null | undefined => {
+  const value = data[field];
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== 'string') {
+    throw new BadRequestException(`${field} must be a string`);
+  }
+  return value;
+};
 
-const serialize = (record: {
-  id: string;
-  data: Prisma.JsonValue;
-  createdAt: Date;
-  updatedAt: Date;
-}): DataRecord => ({
-  ...(record.data as Record<string, unknown>),
-  id: record.id,
-  created_at: record.createdAt,
-  updated_at: record.updatedAt,
+const dateValue = (value: unknown, field: string): Date => {
+  const date = value instanceof Date ? value : new Date(String(value));
+  if (Number.isNaN(date.getTime())) {
+    throw new BadRequestException(`${field} must be a valid date`);
+  }
+  return date;
+};
+
+const nullableNumber = (
+  data: Record<string, unknown>,
+  field: string,
+): number | undefined => {
+  const value = data[field];
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new BadRequestException(`${field} must be a finite number`);
+  }
+  return value;
+};
+
+const profileRecord = (profile: Profile) => ({
+  id: profile.id,
+  role: profile.role,
+  profile_image: profile.profileImage,
+  created_at: profile.createdAt,
+  updated_at: profile.updatedAt,
+});
+
+const weddingRecord = (wedding: Wedding) => ({
+  id: wedding.id,
+  user_id: wedding.userId,
+  groom_name: wedding.groomName,
+  bride_name: wedding.brideName,
+  wedding_name: wedding.weddingName,
+  wedding_date: wedding.weddingDate,
+  venue_name: wedding.venueName,
+  venue_place_id: wedding.venuePlaceId,
+  venue_lat: wedding.venueLat,
+  venue_lng: wedding.venueLng,
+  venue_map_image: wedding.venueMapImage,
+  created_at: wedding.createdAt,
+  cover_image_url: wedding.coverImageUrl,
+  thank_you_text: wedding.thankYouText,
+  updated_at: wedding.updatedAt,
+});
+
+const guestRecord = (guest: Guest) => ({
+  id: guest.id,
+  user_id: guest.userId,
+  guest_name: guest.guestName,
+  phone_number: guest.phoneNumber,
+  guest_photo_url: guest.guestPhotoUrl,
+  created_at: guest.createdAt,
+  is_arrived: guest.isArrived,
+  arrival_time: guest.arrivalTime,
+  qr_code_data: guest.qrCodeData,
+  invitation_token: guest.invitationToken,
+  invitation_sent: guest.invitationSent,
+  invitation_expiry: guest.invitationExpiry,
+  guest_access: guest.guestAccess,
+  updated_at: guest.updatedAt,
+});
+
+const memoryRecord = (memory: Memory) => ({
+  id: memory.id,
+  guest_id: memory.guestId,
+  image_url: memory.imageUrl,
+  caption: memory.caption,
+  created_at: memory.createdAt,
+  updated_at: memory.updatedAt,
+});
+
+const wishRecord = (wish: SignBoardWish) => ({
+  id: wish.id,
+  guest_id: wish.guestId,
+  message: wish.message,
+  image_url: wish.imageUrl,
+  created_at: wish.createdAt,
+  updated_at: wish.updatedAt,
 });
 
 @Injectable()
 export class DataService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async profiles(userId: string): Promise<DataRecord[]> {
-    const profile = await this.prisma.profile.findUnique({ where: { userId } });
-    return profile
-      ? [
-          {
-            id: profile.id,
-            user_id: profile.userId,
-            first_name: profile.firstName,
-            last_name: profile.lastName,
-            photo_url: profile.photoUrl,
-            created_at: profile.createdAt,
-            updated_at: profile.updatedAt,
-          },
-        ]
-      : [];
-  }
-
-  async upsertProfile(userId: string, data: Record<string, unknown>) {
-    const profile = await this.prisma.profile.upsert({
-      where: { userId },
-      create: {
-        userId,
-        firstName: typeof data.first_name === 'string' ? data.first_name : null,
-        lastName: typeof data.last_name === 'string' ? data.last_name : null,
-        photoUrl: typeof data.photo_url === 'string' ? data.photo_url : null,
-      },
-      update: {
-        firstName: typeof data.first_name === 'string' ? data.first_name : undefined,
-        lastName: typeof data.last_name === 'string' ? data.last_name : undefined,
-        photoUrl: typeof data.photo_url === 'string' ? data.photo_url : undefined,
-      },
+  async profiles(userId: string) {
+    const profile = await this.prisma.profile.findUnique({
+      where: { id: userId },
     });
-    return profile;
+    return profile ? [profileRecord(profile)] : [];
   }
 
-  async weddings(userId: string): Promise<DataRecord[]> {
-    const rows = await this.prisma.wedding.findMany({ where: { userId } });
-    return rows.map(serialize);
+  async upsertProfile(
+    userId: string,
+    actorUserId: string,
+    data: Record<string, unknown>,
+  ) {
+    const role = nullableString(data, 'role');
+    if (role != null && role !== 'groom' && role !== 'bride') {
+      throw new BadRequestException('role must be groom or bride');
+    }
+    const profileImage =
+      data.profile_image !== undefined
+        ? nullableString(data, 'profile_image')
+        : nullableString(data, 'photo_url');
+
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.profile.findUnique({ where: { id: userId } });
+      const profile = await tx.profile.upsert({
+        where: { id: userId },
+        create: {
+          id: userId,
+          role: role ?? null,
+          profileImage: profileImage ?? null,
+        },
+        update: {
+          ...(role !== undefined ? { role } : {}),
+          ...(profileImage !== undefined ? { profileImage } : {}),
+          updatedAt: new Date(),
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: actorUserId,
+          action: existing ? 'profile.updated' : 'profile.created',
+          resource: 'profile',
+          metadata: { profileId: userId, role: profile.role },
+        },
+      });
+      return profileRecord(profile);
+    });
+  }
+
+  async weddings(userId: string) {
+    const rows = await this.prisma.wedding.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+    });
+    return rows.map(weddingRecord);
   }
 
   async createWedding(userId: string, data: Record<string, unknown>) {
-    return serialize(
-      await this.prisma.wedding.create({ data: { userId, data: asJson(data) } }),
-    );
-  }
-
-  async guests(userId: string, weddingId: string): Promise<DataRecord[]> {
-    await this.assertWeddingOwner(userId, weddingId);
-    const rows = await this.prisma.guest.findMany({ where: { weddingId } });
-    return rows.map(serialize);
-  }
-
-  async createGuest(userId: string, weddingId: string, data: Record<string, unknown>) {
-    await this.assertWeddingOwner(userId, weddingId);
-    return serialize(
-      await this.prisma.guest.create({
-        data: { weddingId, data: asJson(data) },
-      }),
-    );
-  }
-
-  async memories(userId: string, weddingId: string): Promise<DataRecord[]> {
-    await this.assertWeddingOwner(userId, weddingId);
-    const rows = await this.prisma.memory.findMany({ where: { weddingId } });
-    return rows.map(serialize);
-  }
-
-  async createMemory(userId: string, weddingId: string, data: Record<string, unknown>) {
-    await this.assertWeddingOwner(userId, weddingId);
-    return serialize(
-      await this.prisma.memory.create({
-        data: { weddingId, data: asJson(data) },
-      }),
-    );
-  }
-
-  async deleteMemory(userId: string, weddingId: string, id: string): Promise<void> {
-    await this.assertWeddingOwner(userId, weddingId);
-    const deleted = await this.prisma.memory.deleteMany({
-      where: { id, weddingId },
+    const wedding = await this.prisma.wedding.create({
+      data: {
+        userId,
+        groomName: requiredString(data, 'groom_name'),
+        brideName: requiredString(data, 'bride_name'),
+        weddingName: requiredString(data, 'wedding_name'),
+        weddingDate: dateValue(data.wedding_date, 'wedding_date'),
+        venueName: nullableString(data, 'venue_name'),
+        venuePlaceId: nullableString(data, 'venue_place_id'),
+        venueLat: nullableNumber(data, 'venue_lat'),
+        venueLng: nullableNumber(data, 'venue_lng'),
+        venueMapImage: nullableString(data, 'venue_map_image'),
+        coverImageUrl: nullableString(data, 'cover_image_url'),
+        thankYouText: nullableString(data, 'thank_you_text'),
+      },
     });
-    if (!deleted.count) throw new NotFoundException('Memory not found');
+    return weddingRecord(wedding);
   }
 
-  async wishes(userId: string, weddingId: string): Promise<DataRecord[]> {
-    await this.assertWeddingOwner(userId, weddingId);
-    const rows = await this.prisma.signBoardWish.findMany({ where: { weddingId } });
-    return rows.map(serialize);
-  }
-
-  async createWish(userId: string, weddingId: string, data: Record<string, unknown>) {
-    await this.assertWeddingOwner(userId, weddingId);
-    return serialize(
-      await this.prisma.signBoardWish.create({
-        data: { weddingId, data: asJson(data) },
-      }),
-    );
-  }
-
-  async deleteWish(userId: string, weddingId: string, id: string): Promise<void> {
-    await this.assertWeddingOwner(userId, weddingId);
-    const deleted = await this.prisma.signBoardWish.deleteMany({
-      where: { id, weddingId },
+  async guests(userId: string) {
+    const rows = await this.prisma.guest.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
     });
-    if (!deleted.count) throw new NotFoundException('Wish not found');
+    return rows.map(guestRecord);
   }
 
-  private async assertWeddingOwner(userId: string, weddingId: string): Promise<void> {
-    const wedding = await this.prisma.wedding.findFirst({
-      where: { id: weddingId, userId },
+  async createGuest(
+    userId: string,
+    actorUserId: string,
+    data: Record<string, unknown>,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const guest = await tx.guest.create({
+        data: {
+          userId,
+          guestName: requiredString(data, 'guest_name'),
+          phoneNumber: nullableString(data, 'phone_number'),
+          guestPhotoUrl: nullableString(data, 'guest_photo_url'),
+          qrCodeData: nullableString(data, 'qr_code_data'),
+          invitationToken: nullableString(data, 'invitation_token'),
+          invitationSent:
+            typeof data.invitation_sent === 'boolean'
+              ? data.invitation_sent
+              : undefined,
+          invitationExpiry:
+            data.invitation_expiry == null
+              ? undefined
+              : dateValue(data.invitation_expiry, 'invitation_expiry'),
+          guestAccess:
+            typeof data.guest_access === 'boolean'
+              ? data.guest_access
+              : undefined,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          userId: actorUserId,
+          action: 'guest.created',
+          resource: 'guest',
+          metadata: { guestId: guest.id },
+        },
+      });
+      return guestRecord(guest);
+    });
+  }
+
+  async memories(userId: string, guestId: string) {
+    await this.assertGuestOwner(userId, guestId);
+    const rows = await this.prisma.memory.findMany({
+      where: { guestId },
+      orderBy: { createdAt: 'desc' },
+    });
+    return rows.map(memoryRecord);
+  }
+
+  async createMemory(
+    userId: string,
+    guestId: string,
+    data: Record<string, unknown>,
+  ) {
+    await this.assertGuestOwner(userId, guestId);
+    const memory = await this.prisma.memory.create({
+      data: {
+        guestId,
+        imageUrl: requiredString(data, 'image_url'),
+        caption: nullableString(data, 'caption'),
+      },
+    });
+    return memoryRecord(memory);
+  }
+
+  async deleteMemory(userId: string, id: string): Promise<void> {
+    const memory = await this.prisma.memory.findUnique({
+      where: { id },
+      include: { guest: { select: { userId: true } } },
+    });
+    if (!memory) throw new NotFoundException('Memory not found');
+    if (memory.guest?.userId !== userId) {
+      throw new ForbiddenException('Guest access denied');
+    }
+    await this.prisma.memory.delete({ where: { id } });
+  }
+
+  async wishes(userId: string, guestId: string) {
+    await this.assertGuestOwner(userId, guestId);
+    const rows = await this.prisma.signBoardWish.findMany({
+      where: { guestId },
+      orderBy: { createdAt: 'desc' },
+    });
+    return rows.map(wishRecord);
+  }
+
+  async createWish(
+    userId: string,
+    guestId: string,
+    data: Record<string, unknown>,
+  ) {
+    await this.assertGuestOwner(userId, guestId);
+    const wish = await this.prisma.signBoardWish.create({
+      data: {
+        guestId,
+        message: requiredString(data, 'message'),
+        imageUrl: nullableString(data, 'image_url'),
+      },
+    });
+    return wishRecord(wish);
+  }
+
+  async deleteWish(userId: string, id: string): Promise<void> {
+    const wish = await this.prisma.signBoardWish.findUnique({
+      where: { id },
+      include: { guest: { select: { userId: true } } },
+    });
+    if (!wish) throw new NotFoundException('Wish not found');
+    if (wish.guest.userId !== userId) {
+      throw new ForbiddenException('Guest access denied');
+    }
+    await this.prisma.signBoardWish.delete({ where: { id } });
+  }
+
+  private async assertGuestOwner(
+    userId: string,
+    guestId: string,
+  ): Promise<void> {
+    const guest = await this.prisma.guest.findFirst({
+      where: { id: guestId, userId },
       select: { id: true },
     });
-    if (!wedding) throw new ForbiddenException('Wedding access denied');
+    if (!guest) throw new ForbiddenException('Guest access denied');
   }
 }

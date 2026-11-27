@@ -1,11 +1,4 @@
-import {
-  All,
-  Body,
-  Controller,
-  Query,
-  Req,
-  UseGuards,
-} from '@nestjs/common';
+import { All, Body, Controller, Query, Req, UseGuards } from '@nestjs/common';
 import { Request } from 'express';
 import { FirebaseTokenPayload } from '../auth/auth.types';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -29,10 +22,7 @@ export class LegacyController {
       Object.entries(query).filter(([key]) => key.startsWith('filter[')),
     );
     const normalized = Object.fromEntries(
-      Object.entries(filters).map(([key, value]) => [
-        key.slice(7, -1),
-        value,
-      ]),
+      Object.entries(filters).map(([key, value]) => [key.slice(7, -1), value]),
     );
     if (req.method === 'GET') {
       return this.legacy.query(
@@ -45,6 +35,13 @@ export class LegacyController {
         query.single === 'true',
       );
     }
-    return this.legacy.mutate(table, req.user.sub, req.method, body, normalized);
+    return this.legacy.mutate(
+      table,
+      req.user.sub,
+      req.user.databaseUserId,
+      req.method,
+      body,
+      normalized,
+    );
   }
 }

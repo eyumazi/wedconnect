@@ -362,20 +362,52 @@ class BackendQuery implements Future<dynamic> {
       if (single) 'single': 'true',
       if (required) 'required': 'true',
     };
+    final isProfileRequest = table == 'profiles';
+    final requestMethod =
+        isProfileRequest && (method == 'POST' || method == 'PATCH')
+        ? 'POST'
+        : method;
+    final requestBody = isProfileRequest && requestMethod == 'POST'
+        ? {'data': _profileData(body ?? const {})}
+        : body;
     final response = await client.request(
-      method,
-      '/data/$table',
-      query: query,
-      body: body,
+      requestMethod,
+      isProfileRequest ? '/profiles' : '/data/$table',
+      query: isProfileRequest ? null : query,
+      body: requestBody,
     );
     if (response.statusCode >= 300) {
       throw BackendAuthException(BackendClient.errorMessage(response));
     }
     final decoded = jsonDecode(response.body);
+    if (isProfileRequest) {
+      final records = decoded is List ? decoded : [decoded];
+      final profiles = records
+          .whereType<Map<String, dynamic>>()
+          .map((profile) => {...profile, 'profile_image': profile['photo_url']})
+          .toList();
+      if (single) {
+        if (profiles.isEmpty && required) {
+          throw const BackendAuthException('Profile not found');
+        }
+        return profiles.isEmpty ? null : profiles.first;
+      }
+      return profiles;
+    }
     if (decoded is Map<String, dynamic> && decoded.containsKey('data')) {
       return decoded['data'];
     }
     return decoded;
+  }
+
+  Map<String, dynamic> _profileData(Map<String, dynamic> profile) {
+    final data = Map<String, dynamic>.from(profile);
+    if (!data.containsKey('photo_url') && data['profile_image'] is String) {
+      data['photo_url'] = data['profile_image'];
+    }
+    data.remove('id');
+    data.remove('profile_image');
+    return data;
   }
 }
 

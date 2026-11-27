@@ -3,10 +3,15 @@ import {
   Controller,
   NotFoundException,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import { Request } from 'express';
+import { FirebaseTokenPayload } from '../auth/auth.types';
 import { PrismaService } from '../prisma.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+
+type AuthenticatedRequest = Request & { user: FirebaseTokenPayload };
 
 @Controller('rpc')
 @UseGuards(JwtAuthGuard)
@@ -14,32 +19,55 @@ export class RpcController {
   constructor(private readonly prisma: PrismaService) {}
 
   @Post('mark_guest_arrived_by_id')
-  async markById(@Body('guest_id_param') guestId: string) {
-    return this.markGuest(guestId);
+  async markById(
+    @Body('guest_id_param') guestId: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.markGuest(guestId, req.user.databaseUserId);
   }
 
   @Post('mark_guest_arrived')
-  async markByQr(@Body('qr_data_param') qrData: string) {
-    const rows = await this.prisma.$queryRawUnsafe(
-      'SELECT id, guest_name FROM public."guests" WHERE invitation_token = $1 OR qr_code_data = $1 LIMIT 1',
-      qrData,
-    );
-    const guest = (rows as Array<{ id: string; guest_name: string }>)[0];
+  async markByQr(
+    @Body('qr_data_param') qrData: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const guest = await this.prisma.guest.findFirst({
+      where: {
+        OR: [{ invitationToken: qrData }, { qrCodeData: qrData }],
+      },
+      select: { id: true, guestName: true },
+    });
     if (!guest) return { success: false, message: 'Guest not found' };
-    await this.markGuest(guest.id);
+    await this.markGuest(guest.id, req.user.databaseUserId);
     return {
       success: true,
       message: 'Guest marked as arrived',
-      guest_name: guest.guest_name,
+      guest_name: guest.guestName,
     };
   }
 
-  private async markGuest(guestId: string) {
-    const result = await this.prisma.$executeRawUnsafe(
-      'UPDATE public."guests" SET is_arrived = true, arrival_time = NOW(), updated_at = NOW() WHERE id = $1',
-      guestId,
-    );
-    if (!result) throw new NotFoundException('Guest not found');
+  private async markGuest(guestId: string, actorUserId: string) {
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const result = await tx.guest.updateMany({
+        where: { id: guestId },
+        data: {
+          isArrived: true,
+          arrivalTime: new Date(),
+          updatedAt: new Date(),
+        },
+      });
+      if (!result.count) return false;
+      await tx.auditLog.create({
+        data: {
+          userId: actorUserId,
+          action: 'guest.arrived',
+          resource: 'guest',
+          metadata: { guestId },
+        },
+      });
+      return true;
+    });
+    if (!updated) throw new NotFoundException('Guest not found');
     return { success: true };
   }
 }

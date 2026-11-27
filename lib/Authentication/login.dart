@@ -37,50 +37,33 @@ class _LoginState extends State<Login> {
         password: passwordController.text.trim(),
       );
 
-      // Get the current user
       final user = FirebaseAuth.instance.currentUser;
 
       if (user != null) {
         final backend = BackendClient.instance;
-        final String userId = user.uid;
+        final response = await backend
+            .from('profiles')
+            .select('id, role')
+            .maybeSingle();
 
-        try {
-          final response = await backend
-              .from('profiles')
-              .select('id')
-              .eq('id', userId)
-              .maybeSingle();
+        final role = response?['role'];
+        if (role == 'groom' || role == 'bride') {
+          Get.offAll(() => HomeScreen());
 
-          if (response != null && response['id'] != null) {
-            Get.offAll(() => HomeScreen());
-
-            Get.snackbar(
-              'Welcome Back',
-              'Successfully logged in',
-              snackPosition: SnackPosition.BOTTOM,
-              backgroundColor: Color(0xFFC19AC7),
-              colorText: Colors.white,
-              duration: Duration(seconds: 2),
-            );
-          } else {
-            Get.offAll(() => ProfileSetupScreen());
-
-            Get.snackbar(
-              'Welcome!',
-              'Please set up your profile to continue',
-              snackPosition: SnackPosition.BOTTOM,
-              backgroundColor: Color(0xFFC19AC7),
-              colorText: Colors.white,
-              duration: Duration(seconds: 3),
-            );
-          }
-        } catch (e) {
-          print('Error checking profile: $e');
+          Get.snackbar(
+            'Welcome Back',
+            'Successfully logged in',
+            snackPosition: SnackPosition.BOTTOM,
+            backgroundColor: Color(0xFFC19AC7),
+            colorText: Colors.white,
+            duration: Duration(seconds: 2),
+          );
+        } else {
           Get.offAll(() => ProfileSetupScreen());
 
           Get.snackbar(
             'Welcome!',
-            'Please set up your profile',
+            'Please set up your profile to continue',
             snackPosition: SnackPosition.BOTTOM,
             backgroundColor: Color(0xFFC19AC7),
             colorText: Colors.white,
@@ -131,7 +114,7 @@ class _LoginState extends State<Login> {
         colorText: Colors.white,
       );
     } catch (e) {
-      print('Unexpected error: $e');
+      debugPrint('Unexpected error during login: $e');
       Get.snackbar(
         'Error',
         'An unexpected error occurred: ${e.toString()}',

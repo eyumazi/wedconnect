@@ -6,5 +6,5 @@ export class DataDto {
 
   @IsOptional()
   @IsUUID()
-  weddingId?: string;
+  guestId?: string;
 }
