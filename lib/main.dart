@@ -12,10 +12,22 @@ Future<void> main() async {
 
   Object? startupError;
   try {
-    await dotenv.load(fileName: ".env");
-    await Firebase.initializeApp();
+    await dotenv.load(fileName: 'assets/app.env');
+    await Firebase.initializeApp(
+      options: const FirebaseOptions(
+        apiKey: 'AIzaSyCo3QE6RoUHwFW9hNVQ8jW5ktx95WD3Tbo',
+        appId: '1:69195515876:android:38ccf0c38f069d171329f1',
+        messagingSenderId: '69195515876',
+        projectId: 'wedconnect-auth',
+        authDomain: 'wedconnect-auth.firebaseapp.com',
+        storageBucket: 'wedconnect-auth.firebasestorage.app',
+      ),
+    );
 
-    final configuredApiUrl = dotenv.env['API_BASE_URL'];
+    const apiUrlOverride = String.fromEnvironment('API_BASE_URL');
+    final configuredApiUrl = apiUrlOverride.trim().isNotEmpty
+        ? apiUrlOverride.trim()
+        : dotenv.env['API_BASE_URL'];
     final apiUrl = configuredApiUrl?.trim().isNotEmpty == true
         ? configuredApiUrl!.trim()
         : kIsWeb
