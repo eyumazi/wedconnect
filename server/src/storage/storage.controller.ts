@@ -2,29 +2,64 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
+  Get,
   Param,
   Post,
+  Redirect,
+  Request,
+  UnauthorizedException,
   UploadedFile,
+  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { IsString, Matches } from 'class-validator';
+import { IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { FirebaseTokenPayload } from '../auth/auth.types';
 import { StorageService } from './storage.service';
 
 class PresignedUploadDto {
+  /** Object key — alphanumeric, dots, dashes, underscores and forward slashes only. */
   @IsString()
-  @Matches(/^[A-Za-z0-9._/-]+$/)
+  @MinLength(1)
+  @MaxLength(512)
+  @Matches(/^[A-Za-z0-9._/-]+$/, {
+    message: 'key must contain only alphanumeric characters, dots, dashes, underscores and slashes',
+  })
   key!: string;
 
+  /** MIME type of the file being uploaded, e.g. image/jpeg */
   @IsString()
+  @MinLength(3)
+  @MaxLength(128)
+  @Matches(/^[a-zA-Z0-9!#$&\-^_]+\/[a-zA-Z0-9!#$&\-^_.+]+$/, {
+    message: 'contentType must be a valid MIME type',
+  })
   contentType!: string;
 }
+
+/**
+ * Buckets whose object keys embed the owner's Firebase UID as the second segment.
+ * Pattern: {bucket}/{uid}/...
+ * Ownership is enforced by comparing key.split('/')[1] to the caller's uid.
+ */
+const UID_OWNED_BUCKETS = new Set([
+  'profile-pictures',
+  'wedding-covers',
+  'guest-photos',
+]);
 
 @Controller('storage')
 export class StorageController {
   constructor(private readonly storage: StorageService) {}
 
+  /**
+   * Multipart upload directly through the backend (small files / server-side use).
+   * Requires authentication.
+   */
   @Post('upload/:folder')
+  @UseGuards(JwtAuthGuard)
   @UseInterceptors(FileInterceptor('file'))
   upload(
     @UploadedFile() file: Express.Multer.File,
@@ -34,22 +69,76 @@ export class StorageController {
     return this.storage.uploadFile(file, folder);
   }
 
+  /**
+   * Returns a short-lived signed PUT URL so Flutter can upload bytes directly to B2.
+   * Requires authentication.
+   */
   @Post('presigned-upload')
+  @UseGuards(JwtAuthGuard)
   presignedUpload(@Body() dto: PresignedUploadDto) {
     return this.storage
       .getPresignedUploadUrl(dto.key, dto.contentType)
       .then((url) => ({ url, key: dto.key }));
   }
 
+  /**
+   * GET endpoint: authenticates the request, generates a fresh signed B2 download URL,
+   * then issues an HTTP 302 redirect so Flutter's Image.network() / AuthImage receives
+   * image bytes directly from B2 without exposing B2 credentials.
+   */
+  @Get('download/*key')
+  @UseGuards(JwtAuthGuard)
+  @Redirect()
+  async download(@Param('key') key: string) {
+    if (!key) throw new UnauthorizedException('Object key is required');
+    const url = await this.storage.getPresignedDownloadUrl(key);
+    return { url, statusCode: 302 };
+  }
+
+  /**
+   * Returns a signed download URL as JSON (for callers that need to handle the URL explicitly).
+   * Requires authentication.
+   */
   @Post('presigned-download/*key')
+  @UseGuards(JwtAuthGuard)
   presignedDownload(@Param('key') key: string) {
     return this.storage
       .getPresignedDownloadUrl(key)
       .then((url) => ({ url, key }));
   }
 
+  /**
+   * Deletes an object from B2.
+   *
+   * Ownership enforcement:
+   * - For UID-owned buckets (profile-pictures, wedding-covers, guest-photos), the key's
+   *   second segment must match the authenticated user's Firebase UID.
+   *   Example key: "profile-pictures/{uid}/profile_123.png"
+   * - For guest-contributed buckets (wishPostImage, memories), any authenticated user
+   *   may delete (host deletes on behalf of guests; guest deletes their own). A future
+   *   enhancement can add a DB lookup for per-guest ownership enforcement.
+   */
   @Delete('*key')
-  async delete(@Param('key') key: string): Promise<{ deleted: true }> {
+  @UseGuards(JwtAuthGuard)
+  async delete(
+    @Param('key') key: string,
+    @Request() req: { user: FirebaseTokenPayload },
+  ): Promise<{ deleted: true }> {
+    if (!key) throw new UnauthorizedException('Object key is required');
+
+    const segments = key.split('/');
+    const bucket = segments[0];
+    const keyUid = segments[1];
+
+    if (UID_OWNED_BUCKETS.has(bucket)) {
+      const callerUid = req.user.uid;
+      if (!keyUid || keyUid !== callerUid) {
+        throw new ForbiddenException(
+          'You are not authorised to delete this file',
+        );
+      }
+    }
+
     await this.storage.deleteFile(key);
     return { deleted: true };
   }

@@ -10,7 +10,6 @@ import 'package:wedconnect/screens/main%20screens/QRCodeGeneratorScreen.dart';
 import 'package:wedconnect/services/backend_client.dart';
 
 enum ArrivalFilter { all, arrived, notArrived }
-
 class GuestScreen extends StatefulWidget {
   const GuestScreen({super.key});
 
@@ -70,13 +69,10 @@ class _GuestScreenState extends State<GuestScreen> {
               itemBuilder: (context, index) {
                 final guest = data[index];
                 return ListTile(
-                  leading: CircleAvatar(
-                    backgroundImage: guest['guest_photo_url'] != null
-                        ? NetworkImage(guest['guest_photo_url'])
-                        : null,
-                    child: guest['guest_photo_url'] == null
-                        ? Icon(Icons.person)
-                        : null,
+                  leading: AuthCircleAvatar(
+                    url: guest['guest_photo_url'] as String?,
+                    radius: 20,
+                    fallbackChild: const Icon(Icons.person),
                   ),
                   title: Text(guest['guest_name']),
                   subtitle: Text(guest['phone_number']),
@@ -539,11 +535,16 @@ class _GuestScreenState extends State<GuestScreen> {
                 backgroundColor: const Color(0xFF7158E2).withValues(alpha: 0.5),
                 backgroundImage: guestPhoto != null
                     ? MemoryImage(guestPhoto!)
-                    : (currentPhotoUrl != null
-                          ? NetworkImage(currentPhotoUrl!)
-                          : null),
-                child: !hasPhoto
-                    ? const Icon(Icons.add, color: Colors.white, size: 24)
+                    : null,
+                child: guestPhoto == null
+                    ? (currentPhotoUrl != null
+                          ? AuthImage(
+                              url: currentPhotoUrl,
+                              fit: BoxFit.cover,
+                              width: 56,
+                              height: 56,
+                            )
+                          : const Icon(Icons.add, color: Colors.white, size: 24))
                     : null,
               ),
               if (hasPhoto)
@@ -880,18 +881,20 @@ class _GuestScreenState extends State<GuestScreen> {
                                 backgroundColor: isArrived
                                     ? Colors.green[100]
                                     : Colors.grey[200],
-                                backgroundImage:
-                                    guest['guest_photo_url'] != null
-                                    ? NetworkImage(guest['guest_photo_url'])
-                                    : null,
-                                child: guest['guest_photo_url'] == null
-                                    ? Icon(
+                                backgroundImage: null,
+                                child: guest['guest_photo_url'] != null
+                                    ? AuthImage(
+                                        url: BackendClient.resolveImageUrl(guest['guest_photo_url']),
+                                        fit: BoxFit.cover,
+                                        width: 48,
+                                        height: 48,
+                                      )
+                                    : Icon(
                                         Icons.person,
                                         color: isArrived
                                             ? Colors.green
                                             : Colors.grey[600],
-                                      )
-                                    : null,
+                                      ),
                               ),
                               title: Row(
                                 children: [

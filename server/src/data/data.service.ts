@@ -192,6 +192,56 @@ export class DataService {
     return weddingRecord(wedding);
   }
 
+  async updateWedding(
+    userId: string,
+    id: string,
+    data: Record<string, unknown>,
+  ) {
+    const existing = await this.prisma.wedding.findFirst({
+      where: { id, userId },
+      select: { id: true },
+    });
+    if (!existing) throw new ForbiddenException('Wedding not found');
+
+    const wedding = await this.prisma.wedding.update({
+      where: { id },
+      data: {
+        ...(data.groom_name !== undefined
+          ? { groomName: requiredString(data, 'groom_name') }
+          : {}),
+        ...(data.bride_name !== undefined
+          ? { brideName: requiredString(data, 'bride_name') }
+          : {}),
+        ...(data.wedding_name !== undefined
+          ? { weddingName: requiredString(data, 'wedding_name') }
+          : {}),
+        ...(data.wedding_date !== undefined
+          ? { weddingDate: dateValue(data.wedding_date, 'wedding_date') }
+          : {}),
+        ...(data.venue_name !== undefined
+          ? { venueName: nullableString(data, 'venue_name') }
+          : {}),
+        ...(data.venue_lat !== undefined
+          ? { venueLat: nullableNumber(data, 'venue_lat') }
+          : {}),
+        ...(data.venue_lng !== undefined
+          ? { venueLng: nullableNumber(data, 'venue_lng') }
+          : {}),
+        ...(data.venue_map_image !== undefined
+          ? { venueMapImage: nullableString(data, 'venue_map_image') }
+          : {}),
+        ...(data.cover_image_url !== undefined
+          ? { coverImageUrl: nullableString(data, 'cover_image_url') }
+          : {}),
+        ...(data.thank_you_text !== undefined
+          ? { thankYouText: nullableString(data, 'thank_you_text') }
+          : {}),
+        updatedAt: new Date(),
+      },
+    });
+    return weddingRecord(wedding);
+  }
+
   async guests(userId: string) {
     const rows = await this.prisma.guest.findMany({
       where: { userId },
@@ -238,6 +288,47 @@ export class DataService {
       });
       return guestRecord(guest);
     });
+  }
+
+  async updateGuest(
+    userId: string,
+    id: string,
+    data: Record<string, unknown>,
+  ) {
+    const existing = await this.prisma.guest.findFirst({
+      where: { id, userId },
+      select: { id: true },
+    });
+    if (!existing) throw new ForbiddenException('Guest not found');
+
+    const guest = await this.prisma.guest.update({
+      where: { id },
+      data: {
+        ...(data.guest_name !== undefined
+          ? { guestName: requiredString(data, 'guest_name') }
+          : {}),
+        ...(data.phone_number !== undefined
+          ? { phoneNumber: nullableString(data, 'phone_number') }
+          : {}),
+        ...(data.guest_photo_url !== undefined
+          ? { guestPhotoUrl: nullableString(data, 'guest_photo_url') }
+          : {}),
+        ...(data.is_arrived !== undefined
+          ? { isArrived: Boolean(data.is_arrived) }
+          : {}),
+        updatedAt: new Date(),
+      },
+    });
+    return guestRecord(guest);
+  }
+
+  async deleteGuest(userId: string, id: string): Promise<void> {
+    const guest = await this.prisma.guest.findFirst({
+      where: { id, userId },
+      select: { id: true },
+    });
+    if (!guest) throw new ForbiddenException('Guest not found');
+    await this.prisma.guest.delete({ where: { id } });
   }
 
   async memories(userId: string, guestId: string) {

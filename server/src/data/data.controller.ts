@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -46,6 +47,15 @@ export class DataController {
     return this.data.createWedding(req.user.sub, dto.data);
   }
 
+  @Patch('weddings/:id')
+  updateWedding(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() dto: DataDto,
+  ) {
+    return this.data.updateWedding(req.user.sub, id, dto.data);
+  }
+
   @Get('guests')
   guests(@Req() req: AuthenticatedRequest) {
     return this.data.guests(req.user.sub);
@@ -58,6 +68,24 @@ export class DataController {
       req.user.databaseUserId,
       dto.data,
     );
+  }
+
+  @Patch('guests/:id')
+  updateGuest(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() dto: DataDto,
+  ) {
+    return this.data.updateGuest(req.user.sub, id, dto.data);
+  }
+
+  @Delete('guests/:id')
+  async deleteGuest(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    await this.data.deleteGuest(req.user.sub, id);
+    return { deleted: true };
   }
 
   @Get('memories')

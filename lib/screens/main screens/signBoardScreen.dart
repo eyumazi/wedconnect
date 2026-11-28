@@ -274,12 +274,15 @@ class _SignboardscreenState extends State<Signboardscreen> {
             Row(
               children: [
                 CircleAvatar(
-                  backgroundImage: guestPhotoUrl != null
-                      ? NetworkImage(guestPhotoUrl)
-                      : null,
-                  child: guestPhotoUrl == null
-                      ? const Icon(Icons.person)
-                      : null,
+                  backgroundImage: null,
+                  child: guestPhotoUrl != null
+                      ? AuthImage(
+                          url: BackendClient.resolveImageUrl(guestPhotoUrl),
+                          fit: BoxFit.cover,
+                          width: 40,
+                          height: 40,
+                        )
+                      : const Icon(Icons.person),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -361,7 +364,12 @@ class _SignboardscreenState extends State<Signboardscreen> {
               const SizedBox(height: 10),
               ClipRRect(
                 borderRadius: BorderRadius.circular(12),
-                child: Image.network(wish['image_url']),
+                child: AuthImage(
+                  url: BackendClient.resolveImageUrl(wish['image_url']),
+                  width: double.infinity,
+                  fit: BoxFit.cover,
+                  errorWidget: const Icon(Icons.broken_image, color: Colors.grey),
+                ),
               ),
             ],
           ],
@@ -863,18 +871,20 @@ class _WishFormOverlayState extends State<_WishFormOverlay> {
                             child: CircleAvatar(
                               backgroundColor: const Color(0xFFB57BA6),
                               backgroundImage: _wishPostImage != null
-                                  ? MemoryImage(_wishPostImage!)
-                                  : (_existingImageUrl != null
-                                        ? NetworkImage(_existingImageUrl!)
-                                              as ImageProvider
-                                        : null),
-                              child:
-                                  _wishPostImage == null &&
-                                      _existingImageUrl == null
-                                  ? const Icon(
-                                      Icons.camera_alt,
-                                      color: Colors.white,
-                                    )
+                                  ? MemoryImage(_wishPostImage!) as ImageProvider
+                                  : null,
+                              child: _wishPostImage == null
+                                  ? (_existingImageUrl != null
+                                        ? AuthImage(
+                                            url: BackendClient.resolveImageUrl(_existingImageUrl),
+                                            fit: BoxFit.cover,
+                                            width: 56,
+                                            height: 56,
+                                          )
+                                        : const Icon(
+                                            Icons.camera_alt,
+                                            color: Colors.white,
+                                          ))
                                   : null,
                             ),
                           ),

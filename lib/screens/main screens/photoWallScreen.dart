@@ -272,43 +272,31 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
               children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(12),
-                  child: Image.network(
-                    imageUrl,
+                  child: AuthImage(
+                    url: BackendClient.resolveImageUrl(imageUrl),
                     fit: BoxFit.cover,
                     width: double.infinity,
                     height: double.infinity,
-                    loadingBuilder: (context, child, loadingProgress) {
-                      if (loadingProgress == null) return child;
-                      return Container(
-                        decoration: BoxDecoration(
-                          color: Colors.grey[200],
-                          borderRadius: BorderRadius.circular(12),
+                    loadingWidget: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.grey[200],
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Center(child: CircularProgressIndicator()),
+                    ),
+                    errorWidget: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.grey[200],
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Center(
+                        child: Icon(
+                          Icons.broken_image,
+                          size: 40,
+                          color: Colors.grey[400],
                         ),
-                        child: Center(
-                          child: CircularProgressIndicator(
-                            value: loadingProgress.expectedTotalBytes != null
-                                ? loadingProgress.cumulativeBytesLoaded /
-                                      loadingProgress.expectedTotalBytes!
-                                : null,
-                          ),
-                        ),
-                      );
-                    },
-                    errorBuilder: (context, error, stackTrace) {
-                      return Container(
-                        decoration: BoxDecoration(
-                          color: Colors.grey[200],
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Center(
-                          child: Icon(
-                            Icons.broken_image,
-                            size: 40,
-                            color: Colors.grey[400],
-                          ),
-                        ),
-                      );
-                    },
+                      ),
+                    ),
                   ),
                 ),
 
@@ -367,19 +355,19 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
                         children: [
                           CircleAvatar(
                             radius: 14,
-                            backgroundImage:
-                                memory['guests']['guest_photo_url'] != null
-                                ? NetworkImage(
-                                    memory['guests']['guest_photo_url'],
+                            backgroundImage: null,
+                            child: memory['guests']['guest_photo_url'] != null
+                                ? AuthImage(
+                                    url: BackendClient.resolveImageUrl(memory['guests']['guest_photo_url']),
+                                    fit: BoxFit.cover,
+                                    width: 28,
+                                    height: 28,
                                   )
-                                : null,
-                            child: memory['guests']['guest_photo_url'] == null
-                                ? Icon(
+                                : Icon(
                                     Icons.person,
                                     size: 14,
                                     color: Colors.white,
-                                  )
-                                : null,
+                                  ),
                           ),
                           SizedBox(width: 8),
                           Expanded(
@@ -441,12 +429,15 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
               children: [
                 CircleAvatar(
                   radius: 20,
-                  backgroundImage: memory['guests']['guest_photo_url'] != null
-                      ? NetworkImage(memory['guests']['guest_photo_url'])
-                      : null,
-                  child: memory['guests']['guest_photo_url'] == null
-                      ? Icon(Icons.person, color: Colors.white)
-                      : null,
+                  backgroundImage: null,
+                  child: memory['guests']['guest_photo_url'] != null
+                      ? AuthImage(
+                          url: BackendClient.resolveImageUrl(memory['guests']['guest_photo_url']),
+                          fit: BoxFit.cover,
+                          width: 40,
+                          height: 40,
+                        )
+                      : Icon(Icons.person, color: Colors.white),
                 ),
                 SizedBox(width: 12),
                 Expanded(
@@ -489,27 +480,22 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(12),
-              child: Image.network(
-                imageUrl,
+              child: AuthImage(
+                url: BackendClient.resolveImageUrl(imageUrl),
                 fit: BoxFit.cover,
                 width: double.infinity,
                 height: double.infinity,
-                loadingBuilder: (context, child, loadingProgress) {
-                  if (loadingProgress == null) return child;
-                  return Center(child: CircularProgressIndicator());
-                },
-                errorBuilder: (context, error, stackTrace) {
-                  return Container(
-                    color: Colors.grey[200],
-                    child: Center(
-                      child: Icon(
-                        Icons.broken_image,
-                        size: 60,
-                        color: Colors.grey[400],
-                      ),
+                loadingWidget: const Center(child: CircularProgressIndicator()),
+                errorWidget: Container(
+                  color: Colors.grey[200],
+                  child: Center(
+                    child: Icon(
+                      Icons.broken_image,
+                      size: 60,
+                      color: Colors.grey[400],
                     ),
-                  );
-                },
+                  ),
+                ),
               ),
             ),
           ),

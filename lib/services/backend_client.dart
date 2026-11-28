@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:firebase_auth/firebase_auth.dart';
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 
@@ -211,6 +213,22 @@ class BackendClient {
   BackendQuery from(String table) => BackendQuery(this, table);
   BackendStorage get storage => BackendStorage(this, '');
 
+  /// Fetches image bytes from a backend storage URL with the Firebase Bearer token.
+  /// Use with [Image.memory] for authenticated images.
+  /// Returns null if the URL is empty or the request fails.
+  Future<Uint8List?> fetchImageBytes(String url) async {
+    if (url.isEmpty) return null;
+    try {
+      final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+      final headers = <String, String>{
+        if (token != null) 'Authorization': 'Bearer $token',
+      };
+      final response = await http.get(Uri.parse(url), headers: headers);
+      if (response.statusCode == 200) return response.bodyBytes;
+    } catch (_) {}
+    return null;
+  }
+
   Future<dynamic> rpc(String function, {Map<String, dynamic>? params}) async {
     final response = await request(
       'POST',
@@ -247,7 +265,7 @@ class BackendClient {
     if (trimmed.startsWith('/')) {
       return '${BackendClient.instance.baseUrl}$trimmed';
     }
-    return '${BackendClient.instance.baseUrl}/storage/presigned-download/$trimmed';
+    return '${BackendClient.instance.baseUrl}/storage/download/$trimmed';
   }
 
   static Map<String, dynamic> decode(http.Response response) {
@@ -353,38 +371,36 @@ class BackendQuery implements Future<dynamic> {
   }) => _delegate.timeout(timeLimit, onTimeout: onTimeout);
 
   Future<dynamic> _execute({bool single = false, bool required = false}) async {
-    final query = <String, String>{
-      ...filters.map((key, value) => MapEntry('filter[$key]', value)),
-      if (fields != null) 'select': fields!,
-      if (orderField != null) 'order': orderField!,
-      if (orderField != null) 'ascending': ascending.toString(),
-      if (maxRows != null) 'limit': maxRows.toString(),
-      if (single) 'single': 'true',
-      if (required) 'required': 'true',
-    };
     final isProfileRequest = table == 'profiles';
-    final requestMethod =
-        isProfileRequest && (method == 'POST' || method == 'PATCH')
-        ? 'POST'
-        : method;
-    final requestBody = isProfileRequest && requestMethod == 'POST'
-        ? {'data': _profileData(body ?? const {})}
-        : body;
-    final response = await client.request(
-      requestMethod,
-      isProfileRequest ? '/profiles' : '/data/$table',
-      query: isProfileRequest ? null : query,
-      body: requestBody,
-    );
-    if (response.statusCode >= 300) {
-      throw BackendAuthException(BackendClient.errorMessage(response));
-    }
-    final decoded = jsonDecode(response.body);
+
+    // Map Flutter table names to backend route paths.
+    // The backend exposes fixed routes; there is no generic /data/:table endpoint.
+    final routeMap = <String, String>{
+      'weddings': '/weddings',
+      'guests': '/guests',
+      'memories': '/memories',
+      'sign_board_wishes': '/sign-board-wishes',
+    };
+
     if (isProfileRequest) {
+      // Profiles use a dedicated code path unchanged from before.
+      final requestMethod = (method == 'POST' || method == 'PATCH') ? 'POST' : method;
+      final requestBody = requestMethod == 'POST'
+          ? {'data': _profileData(body ?? const {})}
+          : body;
+      final response = await client.request(
+        requestMethod,
+        '/profiles',
+        body: requestBody,
+      );
+      if (response.statusCode >= 300) {
+        throw BackendAuthException(BackendClient.errorMessage(response));
+      }
+      final decoded = jsonDecode(response.body);
       final records = decoded is List ? decoded : [decoded];
       final profiles = records
           .whereType<Map<String, dynamic>>()
-          .map((profile) => {...profile, 'profile_image': profile['photo_url']})
+          .map((p) => {...p, 'profile_image': p['photo_url'] ?? p['profile_image']})
           .toList();
       if (single) {
         if (profiles.isEmpty && required) {
@@ -394,10 +410,92 @@ class BackendQuery implements Future<dynamic> {
       }
       return profiles;
     }
-    if (decoded is Map<String, dynamic> && decoded.containsKey('data')) {
-      return decoded['data'];
+
+    final basePath = routeMap[table] ?? '/$table';
+
+    // For DELETE and PATCH with an id filter, embed the id in the path.
+    final idFilter = filters['id'];
+
+    if (method == 'DELETE') {
+      if (idFilter == null) {
+        throw BackendAuthException('DELETE requires an id filter on table $table');
+      }
+      final response = await client.request('DELETE', '$basePath/$idFilter');
+      if (response.statusCode >= 300) {
+        throw BackendAuthException(BackendClient.errorMessage(response));
+      }
+      return jsonDecode(response.body);
     }
-    return decoded;
+
+    if (method == 'PATCH') {
+      if (idFilter == null) {
+        throw BackendAuthException('PATCH requires an id filter on table $table');
+      }
+      final response = await client.request(
+        'PATCH',
+        '$basePath/$idFilter',
+        body: {'data': body ?? const {}},
+      );
+      if (response.statusCode >= 300) {
+        throw BackendAuthException(BackendClient.errorMessage(response));
+      }
+      return jsonDecode(response.body);
+    }
+
+    if (method == 'POST') {
+      // For memories and sign-board wishes, guestId comes from the body.
+      final response = await client.request(
+        'POST',
+        basePath,
+        body: {'data': body ?? const {}, ...?_guestIdParam()},
+      );
+      if (response.statusCode >= 300) {
+        throw BackendAuthException(BackendClient.errorMessage(response));
+      }
+      return jsonDecode(response.body);
+    }
+
+    // GET — build query params the backend actually accepts.
+    final query = <String, String>{};
+    // memories and sign-board-wishes accept ?guestId=
+    final guestIdFilter = filters['guest_id'] ?? filters['guestId'];
+    if (guestIdFilter != null) query['guestId'] = guestIdFilter;
+
+    final response = await client.request('GET', basePath, query: query.isEmpty ? null : query);
+    if (response.statusCode >= 300) {
+      throw BackendAuthException(BackendClient.errorMessage(response));
+    }
+    final decoded = jsonDecode(response.body);
+    // The backend returns a plain list; normalise to list.
+    final list = decoded is List ? decoded : (decoded is Map && decoded.containsKey('data') ? decoded['data'] : [decoded]);
+    if (single) {
+      if ((list as List).isEmpty && required) {
+        throw BackendAuthException('$table record not found');
+      }
+      // Apply client-side id filter for single-record lookups the backend scopes by user.
+      if (idFilter != null) {
+        final match = list.firstWhere(
+          (r) => r is Map && (r['id'] == idFilter),
+          orElse: () => null,
+        );
+        if (match == null && required) throw BackendAuthException('$table record not found');
+        return match;
+      }
+      return list.isEmpty ? null : list.first;
+    }
+    // Apply client-side filters for fields the backend does not accept as query params.
+    var result = list.cast<dynamic>();
+    for (final entry in filters.entries) {
+      if (entry.key == 'guest_id' || entry.key == 'guestId') continue; // already sent as query
+      result = result.where((r) => r is Map && r[entry.key]?.toString() == entry.value).toList();
+    }
+    return result;
+  }
+
+  Map<String, dynamic>? _guestIdParam() {
+    final guestId = filters['guest_id'] ?? body?['guest_id'];
+    if (guestId == null) return null;
+    return {'guestId': guestId};
   }
 
   Map<String, dynamic> _profileData(Map<String, dynamic> profile) {
@@ -465,11 +563,171 @@ class BackendStorage {
   }) => upload(path, bytes, fileOptions: fileOptions);
 
   String getPublicUrl(String path) =>
-      '${client.baseUrl}/storage/presigned-download/$bucket/$path';
+      '${client.baseUrl}/storage/download/$bucket/$path';
 
   Future<void> remove(List<String> paths) async {
     for (final path in paths) {
       await client.request('DELETE', '/storage/$bucket/$path');
     }
+  }
+}
+
+/// Displays a backend storage image that requires a Firebase Bearer token.
+///
+/// Use in place of [Image.network] for any URL returned by [BackendStorage.getPublicUrl]
+/// or [BackendClient.resolveImageUrl]. Falls back to [errorWidget] on failure.
+class AuthImage extends StatefulWidget {
+  final String? url;
+  final BoxFit fit;
+  final double? width;
+  final double? height;
+  final Widget? loadingWidget;
+  final Widget? errorWidget;
+
+  const AuthImage({
+    super.key,
+    required this.url,
+    this.fit = BoxFit.cover,
+    this.width,
+    this.height,
+    this.loadingWidget,
+    this.errorWidget,
+  });
+
+  @override
+  State<AuthImage> createState() => _AuthImageState();
+}
+
+class _AuthImageState extends State<AuthImage> {
+  late Future<Uint8List?> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _fetch();
+  }
+
+  @override
+  void didUpdateWidget(AuthImage old) {
+    super.didUpdateWidget(old);
+    if (old.url != widget.url) {
+      setState(() => _future = _fetch());
+    }
+  }
+
+  Future<Uint8List?> _fetch() {
+    final url = widget.url;
+    if (url == null || url.isEmpty) return Future.value(null);
+    return BackendClient.instance.fetchImageBytes(url);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Uint8List?>(
+      future: _future,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return SizedBox(
+            width: widget.width,
+            height: widget.height,
+            child: widget.loadingWidget ??
+                const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+          );
+        }
+        final bytes = snap.data;
+        if (bytes == null || bytes.isEmpty) {
+          return SizedBox(
+            width: widget.width,
+            height: widget.height,
+            child: widget.errorWidget ??
+                Container(
+                  color: Colors.grey[200],
+                  child: const Icon(Icons.broken_image, color: Colors.grey),
+                ),
+          );
+        }
+        return Image.memory(
+          bytes,
+          fit: widget.fit,
+          width: widget.width,
+          height: widget.height,
+          errorBuilder: (_, __, ___) =>
+              widget.errorWidget ??
+              Container(
+                color: Colors.grey[200],
+                child: const Icon(Icons.broken_image, color: Colors.grey),
+              ),
+        );
+      },
+    );
+  }
+}
+
+/// Displays a [CircleAvatar] whose background image is fetched with a Firebase Bearer token.
+///
+/// Use in place of [CircleAvatar(backgroundImage: NetworkImage(url))] for B2 storage URLs.
+class AuthCircleAvatar extends StatefulWidget {
+  final String? url;
+  final double radius;
+  final Widget? fallbackChild;
+
+  const AuthCircleAvatar({
+    super.key,
+    required this.url,
+    this.radius = 24,
+    this.fallbackChild,
+  });
+
+  @override
+  State<AuthCircleAvatar> createState() => _AuthCircleAvatarState();
+}
+
+class _AuthCircleAvatarState extends State<AuthCircleAvatar> {
+  late Future<Uint8List?> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _fetch();
+  }
+
+  @override
+  void didUpdateWidget(AuthCircleAvatar old) {
+    super.didUpdateWidget(old);
+    if (old.url != widget.url) {
+      setState(() => _future = _fetch());
+    }
+  }
+
+  Future<Uint8List?> _fetch() {
+    final url = widget.url;
+    if (url == null || url.isEmpty) return Future.value(null);
+    return BackendClient.instance.fetchImageBytes(url);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Uint8List?>(
+      future: _future,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return CircleAvatar(
+            radius: widget.radius,
+            backgroundColor: Colors.grey[200],
+            child: const CircularProgressIndicator(strokeWidth: 2),
+          );
+        }
+        final bytes = snap.data;
+        return CircleAvatar(
+          radius: widget.radius,
+          backgroundImage:
+              bytes != null && bytes.isNotEmpty ? MemoryImage(bytes) : null,
+          child:
+              bytes == null || bytes.isEmpty
+              ? (widget.fallbackChild ?? const Icon(Icons.person))
+              : null,
+        );
+      },
+    );
   }
 }

@@ -415,7 +415,7 @@ class _GuestHomeScreenState extends State<GuestHomeScreen> {
               children: [
                 Positioned.fill(
                   child: coverUrl != null && coverUrl.isNotEmpty
-                      ? Image.network(coverUrl, fit: BoxFit.cover)
+                      ? AuthImage(url: coverUrl, fit: BoxFit.cover)
                       : Container(
                           color: Colors.blueGrey,
                           child: const Center(

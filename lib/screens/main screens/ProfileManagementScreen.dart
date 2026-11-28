@@ -405,15 +405,27 @@ class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
                       image: FileImage(_coverImageFile!),
                       fit: BoxFit.cover,
                     )
-                  : (_coverImageUrl != null && _coverImageUrl!.isNotEmpty
-                        ? DecorationImage(
-                            image: NetworkImage(_coverImageUrl!),
-                            fit: BoxFit.cover,
-                          )
-                        : null),
+                  : null,
             ),
             child: Stack(
               children: [
+                // Show authenticated image for existing cover URL
+                if (_coverImageFile == null &&
+                    _coverImageUrl != null &&
+                    _coverImageUrl!.isNotEmpty)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: AuthImage(
+                      url: _coverImageUrl,
+                      fit: BoxFit.cover,
+                      width: double.infinity,
+                      height: 600,
+                      errorWidget: Container(
+                        color: Colors.grey[800],
+                        child: const Icon(Icons.broken_image, color: Colors.white54, size: 60),
+                      ),
+                    ),
+                  ),
                 if (_coverImageFile == null &&
                     (_coverImageUrl == null || _coverImageUrl!.isEmpty))
                   Center(
@@ -491,19 +503,23 @@ class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
                                 backgroundImage: _profileImageBytes != null
                                     ? MemoryImage(_profileImageBytes!)
                                           as ImageProvider
-                                    : (_profileImageUrl != null &&
+                                    : null,
+                                child: _profileImageBytes == null
+                                    ? (_profileImageUrl != null &&
                                               _profileImageUrl!.isNotEmpty
-                                          ? NetworkImage(_profileImageUrl!)
-                                          : null),
-                                child:
-                                    _profileImageBytes == null &&
-                                        (_profileImageUrl == null ||
-                                            _profileImageUrl!.isEmpty)
-                                    ? Icon(
-                                        Icons.add_a_photo_rounded,
-                                        size: 60,
-                                        color: Color(0xFFC19AC7),
-                                      )
+                                          ? AuthImage(
+                                              url: _profileImageUrl,
+                                              fit: BoxFit.cover,
+                                              width: 140,
+                                              height: 140,
+                                              loadingWidget: const CircularProgressIndicator(strokeWidth: 2),
+                                              errorWidget: const Icon(Icons.person, size: 60, color: Color(0xFFC19AC7)),
+                                            )
+                                          : const Icon(
+                                              Icons.add_a_photo_rounded,
+                                              size: 60,
+                                              color: Color(0xFFC19AC7),
+                                            ))
                                     : null,
                               ),
                               if (_isUploadingImage)

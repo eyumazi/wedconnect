@@ -89,6 +89,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         errorMessage = '';
       });
 
+      // Ensure the Firebase ID token is fresh before hitting the backend.
+      // On first login the token may not be ready; forceRefresh avoids a 401.
+      await FirebaseAuth.instance.currentUser?.getIdToken(true);
+
       // Load user profile first
       final profileResponse = await backend
           .from('profiles')
@@ -125,7 +129,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     } catch (e) {
       print('Error loading user data: $e');
       setState(() {
+        // Mark as a load failure so the UI shows a retry, not the setup prompt.
         errorMessage = 'Failed to load data. Please try again.';
+        // Do NOT clear userProfile here — if it was loaded on a previous call,
+        // keep it so the UI does not wrongly show the setup screen.
       });
     } finally {
       setState(() {
@@ -227,12 +234,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                CircleAvatar(
+                AuthCircleAvatar(
+                  url: profileImage != null && profileImage.isNotEmpty
+                      ? profileImage
+                      : null,
                   radius: 50,
-                  backgroundImage:
-                      profileImage != null && profileImage.isNotEmpty
-                      ? NetworkImage(profileImage) as ImageProvider
-                      : AssetImage("assets/placeholder_profile.png"),
+                  fallbackChild: const Icon(Icons.person, size: 50, color: Colors.white),
                 ),
                 SizedBox(height: 10),
                 Text(
@@ -322,6 +329,37 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   ) {
     if (isLoading) {
       return const Center(child: CircularProgressIndicator());
+    }
+
+    // A backend error happened — show retry, never the setup prompt.
+    if (errorMessage.isNotEmpty && !hasProfile) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(Icons.cloud_off, size: 60, color: Color(0xFFC19AC7)),
+              const SizedBox(height: 20),
+              Text(
+                errorMessage,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 16, color: Color(0xFFC19AC7)),
+              ),
+              const SizedBox(height: 24),
+              ElevatedButton.icon(
+                onPressed: _loadUserData,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Try Again'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFC19AC7),
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
     }
 
     // If user doesn't have profile
@@ -551,7 +589,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               children: [
                 Positioned.fill(
                   child: coverUrl != null && coverUrl.isNotEmpty
-                      ? Image.network(coverUrl, fit: BoxFit.cover)
+                      ? AuthImage(url: coverUrl, fit: BoxFit.cover)
                       : Container(
                           color: Colors.blueGrey,
                           child: const Center(
