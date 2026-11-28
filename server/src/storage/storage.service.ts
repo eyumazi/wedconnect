@@ -8,6 +8,7 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'node:crypto';
+import type { Readable } from 'node:stream';
 
 @Injectable()
 export class StorageService {
@@ -70,5 +71,20 @@ export class StorageService {
     await this.client.send(
       new DeleteObjectCommand({ Bucket: this.bucket, Key: key }),
     );
+  }
+
+  /**
+   * Fetches the raw bytes of an object from B2 and returns the readable stream
+   * together with its content-type. Used by the proxy download endpoint so that
+   * Flutter never needs to follow a redirect or touch a signed URL.
+   */
+  async getObjectBytes(key: string): Promise<{ body: Readable; contentType: string | undefined }> {
+    const output = await this.client.send(
+      new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+    );
+    return {
+      body: output.Body as Readable,
+      contentType: output.ContentType,
+    };
   }
 }

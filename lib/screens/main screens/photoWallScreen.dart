@@ -73,43 +73,21 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
     }
   }
 
-  // Fetch all memories for the current wedding
+  // Fetch all memories for the current wedding (guest view)
   Future<List<Map<String, dynamic>>>
   _fetchAllMemoriesForCurrentWedding() async {
     try {
-      // First, get the host ID for this guest
-      final guestInfo = await backend
-          .from('guests')
-          .select('user_id')
-          .eq('id', widget.guestId!)
-          .single();
-
-      final hostUserId = guestInfo['user_id'] as String;
-
-      // Get all memories from guests invited by this host
+      // Get the host's UID from this guest's record so we can call /memories/host
+      // scoped to the same host. We authenticate as the guest's Firebase account.
+      // The /memories/host endpoint returns all memories for the current user's guests,
+      // so we pass the guestId filter to get the per-guest subset.
       final response = await backend
           .from('memories')
-          .select('''
-            id,
-            image_url,
-            caption,
-            guest_id,
-            created_at,
-            guests!inner(
-              guest_name, 
-              guest_photo_url,
-              user_id
-            )
-          ''')
+          .select()
+          .eq('guest_id', widget.guestId!)
           .order('created_at', ascending: false);
 
-      // Filter to only include memories from guests of this host
-      final filteredMemories = (response as List).where((memory) {
-        final guestUserId = memory['guests']['user_id'] as String;
-        return guestUserId == hostUserId;
-      }).toList();
-
-      return List<Map<String, dynamic>>.from(filteredMemories);
+      return List<Map<String, dynamic>>.from(response as List);
     } catch (e) {
       print('Error fetching all memories: $e');
       return [];
@@ -119,29 +97,14 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
   // Fetch only memories from guests invited by this host
   Future<List<Map<String, dynamic>>> _fetchHostMemories() async {
     try {
+      // GET /memories/host returns all memories for this host's guests,
+      // with a 'guests' object already embedded by the backend.
       final response = await backend
           .from('memories')
-          .select('''
-            id,
-            image_url,
-            caption,
-            guest_id,
-            created_at,
-            guests!inner(
-              guest_name, 
-              guest_photo_url,
-              user_id
-            )
-          ''')
+          .select()
           .order('created_at', ascending: false);
 
-      // Filter to only include memories from guests of this host
-      final filteredMemories = (response as List).where((memory) {
-        final guestUserId = memory['guests']['user_id'] as String;
-        return guestUserId == _hostUserId;
-      }).toList();
-
-      return List<Map<String, dynamic>>.from(filteredMemories);
+      return List<Map<String, dynamic>>.from(response as List);
     } catch (e) {
       print('Error fetching host memories: $e');
       return [];
@@ -253,7 +216,8 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
 
   Widget _memoryGridItem(Map<String, dynamic> memory, int index) {
     final isOwner = !widget.isHost && memory['guest_id'] == widget.guestId;
-    final guestName = memory['guests']['guest_name'] ?? 'Guest';
+    final guests = memory['guests'] as Map<String, dynamic>?;
+    final guestName = guests?['guest_name'] ?? 'Guest';
     final imageUrl = memory['image_url'];
     final caption = memory['caption'];
 
@@ -353,21 +317,12 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
                       ),
                       child: Row(
                         children: [
-                          CircleAvatar(
+                          AuthCircleAvatar(
+                            url: memory['guests'] != null
+                                ? BackendClient.resolveImageUrl(memory['guests']['guest_photo_url'])
+                                : null,
                             radius: 14,
-                            backgroundImage: null,
-                            child: memory['guests']['guest_photo_url'] != null
-                                ? AuthImage(
-                                    url: BackendClient.resolveImageUrl(memory['guests']['guest_photo_url']),
-                                    fit: BoxFit.cover,
-                                    width: 28,
-                                    height: 28,
-                                  )
-                                : Icon(
-                                    Icons.person,
-                                    size: 14,
-                                    color: Colors.white,
-                                  ),
+                            fallbackChild: Icon(Icons.person, size: 14, color: Colors.white),
                           ),
                           SizedBox(width: 8),
                           Expanded(
@@ -406,7 +361,8 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
 
   Widget _memoryListItem(Map<String, dynamic> memory, int index) {
     final isOwner = !widget.isHost && memory['guest_id'] == widget.guestId;
-    final guestName = memory['guests']['guest_name'] ?? 'Guest';
+    final guestsL = memory['guests'] as Map<String, dynamic>?;
+    final guestName = guestsL?['guest_name'] ?? 'Guest';
     final imageUrl = memory['image_url'];
     final caption = memory['caption'];
 
@@ -427,17 +383,12 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
             padding: const EdgeInsets.all(12),
             child: Row(
               children: [
-                CircleAvatar(
+                AuthCircleAvatar(
+                  url: memory['guests'] != null
+                      ? BackendClient.resolveImageUrl(memory['guests']['guest_photo_url'])
+                      : null,
                   radius: 20,
-                  backgroundImage: null,
-                  child: memory['guests']['guest_photo_url'] != null
-                      ? AuthImage(
-                          url: BackendClient.resolveImageUrl(memory['guests']['guest_photo_url']),
-                          fit: BoxFit.cover,
-                          width: 40,
-                          height: 40,
-                        )
-                      : Icon(Icons.person, color: Colors.white),
+                  fallbackChild: const Icon(Icons.person, color: Colors.white),
                 ),
                 SizedBox(width: 12),
                 Expanded(

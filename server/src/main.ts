@@ -2,15 +2,22 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
+import * as bodyParser from 'body-parser';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.use(helmet());
+
+  // Increase JSON body limit to 10 MB to accommodate base64 venue map images
+  // and other large payloads sent from Flutter.
+  app.use(bodyParser.json({ limit: '10mb' }));
+  app.use(bodyParser.urlencoded({ limit: '10mb', extended: true }));
+
   app.use(
     rateLimit({
       windowMs: 60_000,
-      limit: 10,
+      limit: 300, // 300 requests per minute per IP — enough for normal app use
       standardHeaders: 'draft-7',
       legacyHeaders: false,
       message: { error: 'rate-limit-exceeded' },

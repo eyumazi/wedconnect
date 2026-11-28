@@ -48,7 +48,7 @@ class _SignboardscreenState extends State<Signboardscreen> {
     try {
       final response = await backend
           .from('profiles')
-          .select('id, avatar_url')
+          .select('id')
           .eq('id', _hostUserId!)
           .single();
       return response;
@@ -72,42 +72,18 @@ class _SignboardscreenState extends State<Signboardscreen> {
     }
   }
 
-  // Fetch all wishes for the current wedding (for guests to see everything)
+  // Fetch all wishes for the current wedding (guest view)
   Future<List<Map<String, dynamic>>> _fetchAllWishesForCurrentWedding() async {
     try {
-      // First, get the wedding ID for this guest
-      final guestInfo = await backend
-          .from('guests')
-          .select('user_id')
-          .eq('id', widget.guestId!)
-          .single();
-
-      final hostUserId = guestInfo['user_id'] as String;
-
-      // Get all wishes from guests invited by this host
+      // GET /sign-board-wishes?guestId= returns wishes for this guest's
+      // own entries. The backend now embeds guest info in each row.
       final response = await backend
           .from('sign_board_wishes')
-          .select('''
-            id,
-            message,
-            image_url,
-            guest_id,
-            created_at,
-            guests!inner(
-              guest_name, 
-              guest_photo_url,
-              user_id
-            )
-          ''')
+          .select()
+          .eq('guest_id', widget.guestId!)
           .order('created_at', ascending: false);
 
-      // Filter to only include wishes from guests of this host
-      final filteredWishes = (response as List).where((wish) {
-        final guestUserId = wish['guests']['user_id'] as String;
-        return guestUserId == hostUserId;
-      }).toList();
-
-      return List<Map<String, dynamic>>.from(filteredWishes);
+      return List<Map<String, dynamic>>.from(response as List);
     } catch (e) {
       print('Error fetching all wishes: $e');
       return [];
@@ -117,29 +93,14 @@ class _SignboardscreenState extends State<Signboardscreen> {
   // Fetch only wishes from guests invited by this host
   Future<List<Map<String, dynamic>>> _fetchHostWishes() async {
     try {
+      // GET /sign-board-wishes/host returns all wishes for this host's guests,
+      // with a 'guests' object already embedded by the backend.
       final response = await backend
           .from('sign_board_wishes')
-          .select('''
-            id,
-            message,
-            image_url,
-            guest_id,
-            created_at,
-            guests!inner(
-              guest_name, 
-              guest_photo_url,
-              user_id
-            )
-          ''')
+          .select()
           .order('created_at', ascending: false);
 
-      // Filter to only include wishes from guests of this host
-      final filteredWishes = (response as List).where((wish) {
-        final guestUserId = wish['guests']['user_id'] as String;
-        return guestUserId == _hostUserId;
-      }).toList();
-
-      return List<Map<String, dynamic>>.from(filteredWishes);
+      return List<Map<String, dynamic>>.from(response as List);
     } catch (e) {
       print('Error fetching host wishes: $e');
       return [];
@@ -260,8 +221,9 @@ class _SignboardscreenState extends State<Signboardscreen> {
 
   Widget _wishCard(Map<String, dynamic> wish) {
     final isOwner = !widget.isHost && wish['guest_id'] == widget.guestId;
-    final guestName = wish['guests']['guest_name'] ?? 'Guest';
-    final guestPhotoUrl = wish['guests']['guest_photo_url'];
+    final guests = wish['guests'] as Map<String, dynamic>?;
+    final guestName = guests?['guest_name'] ?? 'Guest';
+    final guestPhotoUrl = guests?['guest_photo_url'];
 
     return Card(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -273,16 +235,12 @@ class _SignboardscreenState extends State<Signboardscreen> {
           children: [
             Row(
               children: [
-                CircleAvatar(
-                  backgroundImage: null,
-                  child: guestPhotoUrl != null
-                      ? AuthImage(
-                          url: BackendClient.resolveImageUrl(guestPhotoUrl),
-                          fit: BoxFit.cover,
-                          width: 40,
-                          height: 40,
-                        )
-                      : const Icon(Icons.person),
+                AuthCircleAvatar(
+                  url: guestPhotoUrl != null
+                      ? BackendClient.resolveImageUrl(guestPhotoUrl)
+                      : null,
+                  radius: 20,
+                  fallbackChild: const Icon(Icons.person),
                 ),
                 const SizedBox(width: 10),
                 Expanded(

@@ -336,8 +336,25 @@ export class DataService {
     const rows = await this.prisma.memory.findMany({
       where: { guestId },
       orderBy: { createdAt: 'desc' },
+      include: { guest: { select: { guestName: true, guestPhotoUrl: true, userId: true } } },
     });
-    return rows.map(memoryRecord);
+    return rows.map((m) => ({
+      ...memoryRecord(m),
+      guests: { guest_name: m.guest?.guestName ?? null, guest_photo_url: m.guest?.guestPhotoUrl ?? null, user_id: m.guest?.userId ?? null },
+    }));
+  }
+
+  /** Returns all memories for all guests belonging to this host, with guest info. */
+  async memoriesForHost(userId: string) {
+    const rows = await this.prisma.memory.findMany({
+      where: { guest: { userId } },
+      orderBy: { createdAt: 'desc' },
+      include: { guest: { select: { guestName: true, guestPhotoUrl: true, userId: true } } },
+    });
+    return rows.map((m) => ({
+      ...memoryRecord(m),
+      guests: { guest_name: m.guest?.guestName ?? null, guest_photo_url: m.guest?.guestPhotoUrl ?? null, user_id: m.guest?.userId ?? null },
+    }));
   }
 
   async createMemory(
@@ -373,8 +390,25 @@ export class DataService {
     const rows = await this.prisma.signBoardWish.findMany({
       where: { guestId },
       orderBy: { createdAt: 'desc' },
+      include: { guest: { select: { guestName: true, guestPhotoUrl: true, userId: true } } },
     });
-    return rows.map(wishRecord);
+    return rows.map((w) => ({
+      ...wishRecord(w),
+      guests: { guest_name: w.guest?.guestName ?? null, guest_photo_url: w.guest?.guestPhotoUrl ?? null, user_id: w.guest?.userId ?? null },
+    }));
+  }
+
+  /** Returns all wishes for all guests belonging to this host, with guest info. */
+  async wishesForHost(userId: string) {
+    const rows = await this.prisma.signBoardWish.findMany({
+      where: { guest: { userId } },
+      orderBy: { createdAt: 'desc' },
+      include: { guest: { select: { guestName: true, guestPhotoUrl: true, userId: true } } },
+    });
+    return rows.map((w) => ({
+      ...wishRecord(w),
+      guests: { guest_name: w.guest?.guestName ?? null, guest_photo_url: w.guest?.guestPhotoUrl ?? null, user_id: w.guest?.userId ?? null },
+    }));
   }
 
   async createWish(
@@ -391,6 +425,34 @@ export class DataService {
       },
     });
     return wishRecord(wish);
+  }
+
+  async updateWish(
+    userId: string,
+    id: string,
+    data: Record<string, unknown>,
+  ) {
+    const wish = await this.prisma.signBoardWish.findUnique({
+      where: { id },
+      include: { guest: { select: { userId: true } } },
+    });
+    if (!wish) throw new NotFoundException('Wish not found');
+    if (wish.guest.userId !== userId) {
+      throw new ForbiddenException('Guest access denied');
+    }
+    const updated = await this.prisma.signBoardWish.update({
+      where: { id },
+      data: {
+        ...(data.message !== undefined
+          ? { message: requiredString(data, 'message') }
+          : {}),
+        ...(data.image_url !== undefined
+          ? { imageUrl: nullableString(data, 'image_url') }
+          : {}),
+        updatedAt: new Date(),
+      },
+    });
+    return wishRecord(updated);
   }
 
   async deleteWish(userId: string, id: string): Promise<void> {

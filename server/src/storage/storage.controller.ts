@@ -6,7 +6,7 @@ import {
   Get,
   Param,
   Post,
-  Redirect,
+  Res,
   Request,
   UnauthorizedException,
   UploadedFile,
@@ -82,17 +82,21 @@ export class StorageController {
   }
 
   /**
-   * GET endpoint: authenticates the request, generates a fresh signed B2 download URL,
-   * then issues an HTTP 302 redirect so Flutter's Image.network() / AuthImage receives
-   * image bytes directly from B2 without exposing B2 credentials.
+   * GET endpoint: authenticates the request, streams the file bytes from B2,
+   * and returns them directly to the Flutter client.
+   * This avoids the redirect problem where http.dart forwards the Bearer token to B2.
    */
   @Get('download/*key')
   @UseGuards(JwtAuthGuard)
-  @Redirect()
-  async download(@Param('key') key: string) {
+  async download(
+    @Param('key') key: string,
+    @Res() res: import('express').Response,
+  ) {
     if (!key) throw new UnauthorizedException('Object key is required');
-    const url = await this.storage.getPresignedDownloadUrl(key);
-    return { url, statusCode: 302 };
+    const { body, contentType } = await this.storage.getObjectBytes(key);
+    res.setHeader('Content-Type', contentType ?? 'application/octet-stream');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    body.pipe(res);
   }
 
   /**

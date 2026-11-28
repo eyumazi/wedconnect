@@ -43,21 +43,40 @@ class _WeddingCoverUploadState extends State<WeddingCoverUpload> {
     final path = '$uid/cover.$ext';
 
     try {
+      // Read file bytes — BackendStorage requires Uint8List, not File.
+      final bytes = await coverImage!.readAsBytes();
+
       await backend.storage
           .from('wedding-covers')
-          .upload(
+          .uploadBinary(
             path,
-            coverImage!,
-            fileOptions: const FileOptions(upsert: true),
+            bytes,
+            fileOptions: const FileOptions(
+              contentType: 'image/jpeg',
+              upsert: true,
+            ),
           );
       final imageUrl = backend.storage
           .from('wedding-covers')
           .getPublicUrl(path);
 
+      // Fetch the wedding ID for this user so we can PATCH by ID.
+      final weddings = await backend
+          .from('weddings')
+          .select()
+          .eq('user_id', uid)
+          .order('created_at', ascending: false)
+          .limit(1);
+
+      if ((weddings as List).isEmpty) {
+        throw Exception('No wedding found — create wedding info first.');
+      }
+      final weddingId = weddings[0]['id'] as String;
+
       await backend
           .from('weddings')
           .update({'cover_image_url': imageUrl})
-          .eq('user_id', uid);
+          .eq('id', weddingId);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -70,7 +89,7 @@ class _WeddingCoverUploadState extends State<WeddingCoverUpload> {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text("Failed to upload cover")));
+        ).showSnackBar(SnackBar(content: Text("Failed to upload cover: $e")));
       }
     }
 

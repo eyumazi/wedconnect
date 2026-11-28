@@ -96,6 +96,12 @@ export class DataController {
     return this.data.memories(req.user.sub, guestId);
   }
 
+  /** Returns all memories for the authenticated host's guests, with guest info embedded. */
+  @Get('memories/host')
+  memoriesForHost(@Req() req: AuthenticatedRequest) {
+    return this.data.memoriesForHost(req.user.sub);
+  }
+
   @Post('memories')
   memory(@Req() req: AuthenticatedRequest, @Body() dto: DataDto) {
     return this.data.createMemory(req.user.sub, dto.guestId!, dto.data);
@@ -115,9 +121,24 @@ export class DataController {
     return this.data.wishes(req.user.sub, guestId);
   }
 
+  /** Returns all wishes for the authenticated host's guests, with guest info embedded. */
+  @Get('sign-board-wishes/host')
+  wishesForHost(@Req() req: AuthenticatedRequest) {
+    return this.data.wishesForHost(req.user.sub);
+  }
+
   @Post('sign-board-wishes')
   wish(@Req() req: AuthenticatedRequest, @Body() dto: DataDto) {
     return this.data.createWish(req.user.sub, dto.guestId!, dto.data);
+  }
+
+  @Patch('sign-board-wishes/:id')
+  updateWish(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() dto: DataDto,
+  ) {
+    return this.data.updateWish(req.user.sub, id, dto.data);
   }
 
   @Delete('sign-board-wishes/:id')

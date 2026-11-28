@@ -116,7 +116,7 @@ class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
     final DateTime? picked = await showDatePicker(
       context: context,
       initialDate: _selectedDate ?? DateTime.now(),
-      firstDate: DateTime.now(),
+      firstDate: DateTime(2000),
       lastDate: DateTime(2100),
     );
 
@@ -222,13 +222,17 @@ class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
     try {
       final ext = _coverImageFile!.path.split('.').last;
       final path = '$uid/cover_${DateTime.now().millisecondsSinceEpoch}.$ext';
+      final bytes = await _coverImageFile!.readAsBytes();
 
       await backend.storage
           .from('wedding-covers')
-          .upload(
+          .uploadBinary(
             path,
-            _coverImageFile!,
-            fileOptions: const FileOptions(upsert: true),
+            bytes,
+            fileOptions: const FileOptions(
+              contentType: 'image/jpeg',
+              upsert: true,
+            ),
           );
 
       final imageUrl = backend.storage
@@ -371,7 +375,7 @@ class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
         backgroundColor: Colors.red,
         colorText: Colors.white,
       );
-      Get.back(result: false);
+      // Stay on screen so the user can fix the error
     } finally {
       setState(() {
         _isLoading = false;

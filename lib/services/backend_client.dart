@@ -214,16 +214,20 @@ class BackendClient {
   BackendStorage get storage => BackendStorage(this, '');
 
   /// Fetches image bytes from a backend storage URL with the Firebase Bearer token.
-  /// Use with [Image.memory] for authenticated images.
+  ///
+  /// The backend proxies the file bytes directly from B2, so no redirect handling
+  /// is needed — a single authenticated GET returns the image content.
   /// Returns null if the URL is empty or the request fails.
   Future<Uint8List?> fetchImageBytes(String url) async {
     if (url.isEmpty) return null;
     try {
       final token = await FirebaseAuth.instance.currentUser?.getIdToken();
-      final headers = <String, String>{
-        if (token != null) 'Authorization': 'Bearer $token',
-      };
-      final response = await http.get(Uri.parse(url), headers: headers);
+      final response = await http.get(
+        Uri.parse(url),
+        headers: {
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
+      );
       if (response.statusCode == 200) return response.bodyBytes;
     } catch (_) {}
     return null;
@@ -258,7 +262,10 @@ class BackendClient {
       url = rawUrl.toString();
     }
     if (url == null || url.trim().isEmpty) return '';
-    final trimmed = url.trim();
+    var trimmed = url.trim();
+    // Legacy rows may still point at the old POST presigned-download endpoint;
+    // rewrite them to the GET download redirect endpoint.
+    trimmed = trimmed.replaceAll('/storage/presigned-download/', '/storage/download/');
     if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
       return trimmed;
     }
@@ -459,9 +466,16 @@ class BackendQuery implements Future<dynamic> {
     final query = <String, String>{};
     // memories and sign-board-wishes accept ?guestId=
     final guestIdFilter = filters['guest_id'] ?? filters['guestId'];
+
+    // Host view: no guestId filter means "all memories/wishes for my guests"
+    // — the backend provides dedicated /host endpoints for that.
+    final isHostScopedFetch = (table == 'memories' || table == 'sign_board_wishes') &&
+        guestIdFilter == null;
+    final getPath = isHostScopedFetch ? '$basePath/host' : basePath;
+
     if (guestIdFilter != null) query['guestId'] = guestIdFilter;
 
-    final response = await client.request('GET', basePath, query: query.isEmpty ? null : query);
+    final response = await client.request('GET', getPath, query: query.isEmpty ? null : query);
     if (response.statusCode >= 300) {
       throw BackendAuthException(BackendClient.errorMessage(response));
     }

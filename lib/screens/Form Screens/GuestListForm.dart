@@ -88,6 +88,7 @@ class _GuestlistformState extends State<Guestlistform> {
     final path = '$uid/guests/${DateTime.now().millisecondsSinceEpoch}.png';
     try {
       /// Upload photo if exists
+      String? photoUrl;
       if (guestPhoto != null) {
         await backend.storage
             .from('guest-photos')
@@ -96,8 +97,8 @@ class _GuestlistformState extends State<Guestlistform> {
               guestPhoto!,
               fileOptions: const FileOptions(upsert: true),
             );
+        photoUrl = backend.storage.from('guest-photos').getPublicUrl(path);
       }
-      final photoUrl = backend.storage.from('guest-photos').getPublicUrl(path);
 
       /// Insert guest
       await backend.from('guests').insert({
@@ -134,6 +135,7 @@ class _GuestlistformState extends State<Guestlistform> {
     final path = '$uid/guests/${DateTime.now().millisecondsSinceEpoch}.png';
     try {
       /// Upload photo if exists
+      String? photoUrl;
       if (guestPhoto != null) {
         await backend.storage
             .from('guest-photos')
@@ -142,8 +144,8 @@ class _GuestlistformState extends State<Guestlistform> {
               guestPhoto!,
               fileOptions: const FileOptions(upsert: true),
             );
+        photoUrl = backend.storage.from('guest-photos').getPublicUrl(path);
       }
-      final photoUrl = backend.storage.from('guest-photos').getPublicUrl(path);
 
       /// Insert guest
       await backend.from('guests').insert({
