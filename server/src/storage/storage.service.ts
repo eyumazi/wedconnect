@@ -23,6 +23,7 @@ export class StorageService {
     this.client = new S3Client({
       endpoint,
       region: config.getOrThrow<string>('B2_REGION'),
+      forcePathStyle: true,
       credentials: {
         accessKeyId: config.getOrThrow<string>('B2_ACCESS_KEY_ID'),
         secretAccessKey: config.getOrThrow<string>('B2_SECRET_ACCESS_KEY'),

@@ -25,7 +25,8 @@ class PresignedUploadDto {
   @MinLength(1)
   @MaxLength(512)
   @Matches(/^[A-Za-z0-9._/-]+$/, {
-    message: 'key must contain only alphanumeric characters, dots, dashes, underscores and slashes',
+    message:
+      'key must contain only alphanumeric characters, dots, dashes, underscores and slashes',
   })
   key!: string;
 
@@ -53,6 +54,10 @@ const UID_OWNED_BUCKETS = new Set([
 @Controller('storage')
 export class StorageController {
   constructor(private readonly storage: StorageService) {}
+
+  private resolveKey(key: string | string[]): string {
+    return Array.isArray(key) ? key.join('/') : key;
+  }
 
   /**
    * Multipart upload directly through the backend (small files / server-side use).
@@ -84,28 +89,42 @@ export class StorageController {
   /**
    * GET endpoint: authenticates the request, streams the file bytes from B2,
    * and returns them directly to the Flutter client.
-   * This avoids the redirect problem where http.dart forwards the Bearer token to B2.
+   *
+   * Accepts both path forms so existing DB rows with either format work:
+   *   - /storage/download/<key>           ← new canonical form
+   *   - /storage/presigned-download/<key> ← legacy form stored in older DB rows
    */
-  @Get('download/*key')
+  @Get(['download/*key', 'presigned-download/*key'])
   @UseGuards(JwtAuthGuard)
   async download(
-    @Param('key') key: string,
+    @Param('key') rawKey: string | string[],
     @Res() res: import('express').Response,
   ) {
+    const key = this.resolveKey(rawKey);
     if (!key) throw new UnauthorizedException('Object key is required');
-    const { body, contentType } = await this.storage.getObjectBytes(key);
-    res.setHeader('Content-Type', contentType ?? 'application/octet-stream');
-    res.setHeader('Cache-Control', 'private, max-age=300');
-    body.pipe(res);
+    try {
+      const { body, contentType } = await this.storage.getObjectBytes(key);
+      res.setHeader('Content-Type', contentType ?? 'application/octet-stream');
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      body.pipe(res);
+    } catch (err: any) {
+      console.error('Storage download error:', { key, err });
+      if (!res.headersSent) {
+        const status = err?.name === 'NoSuchKey' ? 404 : 500;
+        res.status(status).json({ error: err?.message ?? 'Storage error', key });
+      }
+    }
   }
 
   /**
-   * Returns a signed download URL as JSON (for callers that need to handle the URL explicitly).
+   * Returns a signed download URL as JSON (kept for any external callers
+   * that explicitly need the raw presigned URL rather than proxied bytes).
    * Requires authentication.
    */
-  @Post('presigned-download/*key')
+  @Post('presigned-download-url/*key')
   @UseGuards(JwtAuthGuard)
-  presignedDownload(@Param('key') key: string) {
+  presignedDownload(@Param('key') rawKey: string | string[]) {
+    const key = this.resolveKey(rawKey);
     return this.storage
       .getPresignedDownloadUrl(key)
       .then((url) => ({ url, key }));
@@ -125,9 +144,10 @@ export class StorageController {
   @Delete('*key')
   @UseGuards(JwtAuthGuard)
   async delete(
-    @Param('key') key: string,
+    @Param('key') rawKey: string | string[],
     @Request() req: { user: FirebaseTokenPayload },
   ): Promise<{ deleted: true }> {
+    const key = this.resolveKey(rawKey);
     if (!key) throw new UnauthorizedException('Object key is required');
 
     const segments = key.split('/');

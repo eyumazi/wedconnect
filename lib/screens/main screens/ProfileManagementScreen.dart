@@ -359,15 +359,18 @@ class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
             .eq('id', widget.weddingData!['id']);
       }
 
-      Get.snackbar(
-        'Success',
-        'Profile updated successfully!',
-        backgroundColor: Colors.green,
-        colorText: Colors.white,
-      );
-
-      // Navigate back and trigger refresh by returning true
       Get.back(result: true);
+
+      // Show success after navigation so it's visible on the home screen
+      Future.delayed(const Duration(milliseconds: 300), () {
+        Get.snackbar(
+          'Saved',
+          'Profile updated successfully!',
+          backgroundColor: Colors.green,
+          colorText: Colors.white,
+          duration: const Duration(seconds: 3),
+        );
+      });
     } catch (e) {
       Get.snackbar(
         'Error',

@@ -43,6 +43,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String errorMessage = '';
   Uint8List? _mapImageBytes;
   int _selectedIndex = 0; // For bottom navigation bar
+  int _imageRefreshKey = 0; // Incremented after every data reload to bust AuthImage cache
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   late final List<Widget> _pages = [
@@ -137,6 +138,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     } finally {
       setState(() {
         isLoading = false;
+        _imageRefreshKey++; // force AuthImage widgets to re-fetch after every reload
       });
     }
   }
@@ -235,6 +237,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 AuthCircleAvatar(
+                  key: ValueKey('avatar_$_imageRefreshKey'),
                   url: profileImage != null && profileImage.isNotEmpty
                       ? profileImage
                       : null,
@@ -589,7 +592,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               children: [
                 Positioned.fill(
                   child: coverUrl != null && coverUrl.isNotEmpty
-                      ? AuthImage(url: coverUrl, fit: BoxFit.cover)
+                      ? AuthImage(key: ValueKey('cover_$_imageRefreshKey'), url: coverUrl, fit: BoxFit.cover)
                       : Container(
                           color: Colors.blueGrey,
                           child: const Center(
