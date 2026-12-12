@@ -215,20 +215,47 @@ class BackendClient {
 
   /// Fetches image bytes from a backend storage URL with the Firebase Bearer token.
   ///
-  /// The backend proxies the file bytes directly from B2, so no redirect handling
-  /// is needed — a single authenticated GET returns the image content.
-  /// Returns null if the URL is empty or the request fails.
+  /// Step 1: authenticated GET to the backend download endpoint (guarded by JwtAuthGuard).
+  /// Step 2: backend issues a 302 redirect to a short-lived B2 presigned URL.
+  /// Step 3: we follow the redirect WITHOUT the Bearer token (B2 uses query-string auth).
+  ///
+  /// Uses an in-memory cache keyed by the resolved URL to avoid re-fetching the same
+  /// image within a single app session. The cache is shared across all widgets.
+  static final _imageCache = <String, Uint8List>{};
+
   Future<Uint8List?> fetchImageBytes(String url) async {
     if (url.isEmpty) return null;
+    final cached = _imageCache[url];
+    if (cached != null) return cached;
     try {
       final token = await FirebaseAuth.instance.currentUser?.getIdToken();
-      final response = await http.get(
-        Uri.parse(url),
-        headers: {
-          if (token != null) 'Authorization': 'Bearer $token',
-        },
-      );
-      if (response.statusCode == 200) return response.bodyBytes;
+      final client = http.Client();
+      try {
+        // Step 1 — authenticated request, do NOT follow redirects automatically.
+        final request = http.Request('GET', Uri.parse(url))
+          ..followRedirects = false
+          ..headers['Authorization'] = token != null ? 'Bearer $token' : '';
+        final streamed = await client.send(request);
+
+        Uint8List? bytes;
+        if (streamed.statusCode == 200) {
+          // Proxy path (backward compat): backend returned bytes directly.
+          bytes = await streamed.stream.toBytes();
+        } else if (streamed.statusCode == 302 || streamed.statusCode == 301) {
+          // Redirect path: follow Location header WITHOUT auth headers.
+          final location = streamed.headers['location'];
+          if (location != null && location.isNotEmpty) {
+            final b2Response = await client.get(Uri.parse(location));
+            if (b2Response.statusCode == 200) bytes = b2Response.bodyBytes;
+          }
+        }
+        if (bytes != null && bytes.isNotEmpty) {
+          _imageCache[url] = bytes;
+          return bytes;
+        }
+      } finally {
+        client.close();
+      }
     } catch (_) {}
     return null;
   }
@@ -621,18 +648,22 @@ class _AuthImageState extends State<AuthImage> {
     _future = _fetch();
   }
 
+  Future<Uint8List?> _fetch() {
+    final url = widget.url;
+    if (url == null || url.isEmpty) return Future.value(null);
+    // Always resolve through resolveImageUrl so bare keys, relative /storage/...
+    // paths, and legacy presigned-download paths all become full absolute URLs.
+    final resolved = BackendClient.resolveImageUrl(url);
+    if (resolved.isEmpty) return Future.value(null);
+    return BackendClient.instance.fetchImageBytes(resolved);
+  }
+
   @override
   void didUpdateWidget(AuthImage old) {
     super.didUpdateWidget(old);
     if (old.url != widget.url) {
       setState(() => _future = _fetch());
     }
-  }
-
-  Future<Uint8List?> _fetch() {
-    final url = widget.url;
-    if (url == null || url.isEmpty) return Future.value(null);
-    return BackendClient.instance.fetchImageBytes(url);
   }
 
   @override
@@ -716,7 +747,9 @@ class _AuthCircleAvatarState extends State<AuthCircleAvatar> {
   Future<Uint8List?> _fetch() {
     final url = widget.url;
     if (url == null || url.isEmpty) return Future.value(null);
-    return BackendClient.instance.fetchImageBytes(url);
+    final resolved = BackendClient.resolveImageUrl(url);
+    if (resolved.isEmpty) return Future.value(null);
+    return BackendClient.instance.fetchImageBytes(resolved);
   }
 
   @override

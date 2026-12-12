@@ -87,8 +87,11 @@ export class StorageController {
   }
 
   /**
-   * GET endpoint: authenticates the request, streams the file bytes from B2,
-   * and returns them directly to the Flutter client.
+   * GET endpoint: authenticates the request, generates a short-lived
+   * presigned GET URL, then issues a 302 redirect directly to Backblaze B2.
+   *
+   * Flutter's fetchImageBytes handles the 302 by extracting the Location
+   * header and fetching the B2 URL without forwarding the Bearer token.
    *
    * Accepts both path forms so existing DB rows with either format work:
    *   - /storage/download/<key>           ← new canonical form
@@ -103,10 +106,8 @@ export class StorageController {
     const key = this.resolveKey(rawKey);
     if (!key) throw new UnauthorizedException('Object key is required');
     try {
-      const { body, contentType } = await this.storage.getObjectBytes(key);
-      res.setHeader('Content-Type', contentType ?? 'application/octet-stream');
-      res.setHeader('Cache-Control', 'private, max-age=300');
-      body.pipe(res);
+      const signedUrl = await this.storage.getPresignedDownloadUrl(key);
+      res.redirect(302, signedUrl);
     } catch (err: any) {
       console.error('Storage download error:', { key, err });
       if (!res.headersSent) {
