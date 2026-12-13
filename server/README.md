@@ -20,6 +20,19 @@ This is the NestJS replacement backend for the Flutter application.
 
 The API is served under `/api`. Never put `DATABASE_URL`, JWT secrets, or R2 secret keys in the Flutter app.
 
+## Render deployment
+
+Configure the Render web service with:
+
+- **Root Directory:** `server`
+- **Build Command:** `npm run build`
+- **Start Command:** `npm run start`
+
+These scripts run `nest build` and `nest start`. The Nest CLI and TypeScript
+compiler are production dependencies so they remain available if Render installs
+production dependencies only. Add the required server environment variables from
+`.env.example` in Render's Environment settings; do not commit secrets.
+
 ## Migration variables
 
 - `SUPABASE_DB_URL`: Supabase Dashboard > **Connect** > direct Postgres URI. This is
