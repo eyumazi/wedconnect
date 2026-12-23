@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
+import 'package:wedconnect/Authentication/change_password.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:wedconnect/Util.dart' show OSMLocationService, pickImage;
 import 'package:wedconnect/services/backend_client.dart';
@@ -480,6 +481,15 @@ class _ProfileManagementScreenState extends State<ProfileManagementScreen> {
         title: Text('Manage Profile'),
         backgroundColor: Color(0xFFC19AC7),
         actions: [
+          if (FirebaseAuth.instance.currentUser?.providerData.any(
+                (provider) => provider.providerId == 'password',
+              ) ??
+              false)
+            IconButton(
+              icon: Icon(Icons.password),
+              onPressed: () => Get.to(() => const ChangePasswordScreen()),
+              tooltip: 'Change Password',
+            ),
           IconButton(
             icon: Icon(Icons.save),
             onPressed: _isLoading ? null : _saveProfile,

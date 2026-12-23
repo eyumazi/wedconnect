@@ -5,9 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:wedconnect/Authentication/ForgotPassword.dart';
 import 'package:wedconnect/Authentication/QRCodeScanningPage.dart';
 import 'package:wedconnect/Authentication/signup.dart';
-import 'package:wedconnect/screens/Form%20Screens/ProfileSetup.dart';
-import 'package:wedconnect/screens/main%20screens/HomeScreen.dart';
-import 'package:wedconnect/services/backend_client.dart';
+import 'package:wedconnect/Authentication/Wrapper.dart';
 
 class Login extends StatefulWidget {
   const Login({super.key});
@@ -40,36 +38,7 @@ class _LoginState extends State<Login> {
       final user = FirebaseAuth.instance.currentUser;
 
       if (user != null) {
-        final backend = BackendClient.instance;
-        final response = await backend
-            .from('profiles')
-            .select('id, role')
-            .maybeSingle();
-
-        final role = response?['role'];
-        if (role == 'groom' || role == 'bride') {
-          Get.offAll(() => HomeScreen());
-
-          Get.snackbar(
-            'Welcome Back',
-            'Successfully logged in',
-            snackPosition: SnackPosition.BOTTOM,
-            backgroundColor: Color(0xFFC19AC7),
-            colorText: Colors.white,
-            duration: Duration(seconds: 2),
-          );
-        } else {
-          Get.offAll(() => ProfileSetupScreen());
-
-          Get.snackbar(
-            'Welcome!',
-            'Please set up your profile to continue',
-            snackPosition: SnackPosition.BOTTOM,
-            backgroundColor: Color(0xFFC19AC7),
-            colorText: Colors.white,
-            duration: Duration(seconds: 3),
-          );
-        }
+        Get.offAll(() => const Wrapper());
       }
     } on FirebaseAuthException catch (e) {
       String errorMessage;

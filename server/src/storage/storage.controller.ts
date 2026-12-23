@@ -16,6 +16,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { PerUserRateLimitGuard } from '../auth/guards/per-user-rate-limit.guard';
 import { FirebaseTokenPayload } from '../auth/auth.types';
 import { StorageService } from './storage.service';
 
@@ -64,7 +65,7 @@ export class StorageController {
    * Requires authentication.
    */
   @Post('upload/:folder')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PerUserRateLimitGuard)
   @UseInterceptors(FileInterceptor('file'))
   upload(
     @UploadedFile() file: Express.Multer.File,
@@ -79,7 +80,7 @@ export class StorageController {
    * Requires authentication.
    */
   @Post('presigned-upload')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PerUserRateLimitGuard)
   presignedUpload(@Body() dto: PresignedUploadDto) {
     return this.storage
       .getPresignedUploadUrl(dto.key, dto.contentType)
@@ -98,7 +99,7 @@ export class StorageController {
    *   - /storage/presigned-download/<key> ← legacy form stored in older DB rows
    */
   @Get(['download/*key', 'presigned-download/*key'])
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PerUserRateLimitGuard)
   async download(
     @Param('key') rawKey: string | string[],
     @Res() res: import('express').Response,
@@ -112,7 +113,9 @@ export class StorageController {
       console.error('Storage download error:', { key, err });
       if (!res.headersSent) {
         const status = err?.name === 'NoSuchKey' ? 404 : 500;
-        res.status(status).json({ error: err?.message ?? 'Storage error', key });
+        res
+          .status(status)
+          .json({ error: err?.message ?? 'Storage error', key });
       }
     }
   }
@@ -123,7 +126,7 @@ export class StorageController {
    * Requires authentication.
    */
   @Post('presigned-download-url/*key')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PerUserRateLimitGuard)
   presignedDownload(@Param('key') rawKey: string | string[]) {
     const key = this.resolveKey(rawKey);
     return this.storage
@@ -143,7 +146,7 @@ export class StorageController {
    *   enhancement can add a DB lookup for per-guest ownership enforcement.
    */
   @Delete('*key')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PerUserRateLimitGuard)
   async delete(
     @Param('key') rawKey: string | string[],
     @Request() req: { user: FirebaseTokenPayload },

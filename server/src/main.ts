@@ -8,6 +8,7 @@ import { AppModule } from './app.module';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.use(helmet());
+  app.getHttpAdapter().getInstance().set('trust proxy', 1);
 
   // Increase JSON body limit to 10 MB to accommodate base64 venue map images
   // and other large payloads sent from Flutter.
@@ -23,7 +24,11 @@ async function bootstrap() {
       message: { error: 'rate-limit-exceeded' },
     }),
   );
-  app.enableCors({ origin: false });
+  const allowedOrigins = (process.env.CORS_ORIGINS ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  app.enableCors({ origin: allowedOrigins.length ? allowedOrigins : false });
   app.useGlobalPipes(
     new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }),
   );

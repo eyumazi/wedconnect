@@ -34,6 +34,16 @@ class _SignupState extends State<Signup> {
     setState(() => _isLoading = true);
 
     try {
+      final policyResponse = await BackendClient.instance.request(
+        'POST',
+        '/auth/password-policy/check',
+        body: {'password': password},
+        authenticated: false,
+      );
+      if (policyResponse.statusCode >= 300) {
+        throw BackendAuthException(BackendClient.errorMessage(policyResponse));
+      }
+
       final credential = await FirebaseAuth.instance
           .createUserWithEmailAndPassword(email: email, password: password);
       await credential.user?.sendEmailVerification();
@@ -75,10 +85,18 @@ class _SignupState extends State<Signup> {
         backgroundColor: Color(0xFFFE96AF),
         colorText: Colors.white,
       );
+    } on BackendAuthException catch (e) {
+      Get.snackbar(
+        'Signup Failed',
+        e.message,
+        snackPosition: SnackPosition.BOTTOM,
+        backgroundColor: Color(0xFFFE96AF),
+        colorText: Colors.white,
+      );
     } catch (e) {
       Get.snackbar(
         'Error',
-        'An unexpected error occurred',
+        e.toString(),
         snackPosition: SnackPosition.BOTTOM,
         backgroundColor: Color(0xFFFE96AF),
         colorText: Colors.white,
@@ -114,15 +132,6 @@ class _SignupState extends State<Signup> {
       );
 
       await FirebaseAuth.instance.signInWithCredential(credential);
-
-      Get.snackbar(
-        'Welcome!',
-        'Successfully signed in with Google',
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: Color(0xFFC19AC7).withValues(alpha: 0.9),
-        colorText: Colors.white,
-        duration: Duration(seconds: 2),
-      );
 
       Get.offAll(() => const Wrapper());
     } catch (e) {
@@ -259,6 +268,14 @@ class _SignupState extends State<Signup> {
                       }
                       if (value.length < 12) {
                         return 'Password must be at least 12 characters';
+                      }
+                      if (value.length > 128) {
+                        return 'Password must be 128 characters or fewer';
+                      }
+                      if (!RegExp(
+                        r'^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z\d]).+$',
+                      ).hasMatch(value)) {
+                        return 'Use uppercase, lowercase, a number, and a symbol';
                       }
                       return null;
                     },

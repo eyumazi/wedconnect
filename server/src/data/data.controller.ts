@@ -13,13 +13,14 @@ import {
 import { Request } from 'express';
 import { FirebaseTokenPayload } from '../auth/auth.types';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { PerUserRateLimitGuard } from '../auth/guards/per-user-rate-limit.guard';
 import { DataDto } from './dto/data.dto';
 import { DataService } from './data.service';
 
 type AuthenticatedRequest = Request & { user: FirebaseTokenPayload };
 
 @Controller()
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PerUserRateLimitGuard)
 export class DataController {
   constructor(private readonly data: DataService) {}
 
@@ -80,10 +81,7 @@ export class DataController {
   }
 
   @Delete('guests/:id')
-  async deleteGuest(
-    @Req() req: AuthenticatedRequest,
-    @Param('id') id: string,
-  ) {
+  async deleteGuest(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     await this.data.deleteGuest(req.user.sub, id);
     return { deleted: true };
   }

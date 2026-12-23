@@ -34,6 +34,7 @@ model User {
   refreshTokens   RefreshToken[]
   mfaFactors      MfaFactor[]
   recoveryCodes   MfaRecoveryCode[]
+  mfaSessions     MfaSession[]
   auditLogs       AuditLog[]
 }
 
@@ -104,6 +105,20 @@ model MfaRecoveryCode {
   usedAt    DateTime?
   createdAt DateTime  @default(now())
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model MfaSession {
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @db.Uuid
+  authTime       DateTime  @db.Timestamptz(6)
+  lastActivityAt DateTime  @default(now()) @db.Timestamptz(6)
+  expiresAt      DateTime  @db.Timestamptz(6)
+  revokedAt      DateTime? @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(6)
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, authTime])
+  @@index([userId, expiresAt, revokedAt])
 }
 
 model AuditLog {

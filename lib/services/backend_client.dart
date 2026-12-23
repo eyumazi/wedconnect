@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_app_check/firebase_app_check.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb, Uint8List;
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -35,10 +37,19 @@ class BackendAuthException implements Exception {
   String toString() => message;
 }
 
+enum BackendAuthStatus {
+  unauthenticated,
+  emailVerificationRequired,
+  mfaEnrollmentRequired,
+  mfaVerificationRequired,
+  authenticated,
+}
+
 class BackendAuth {
   BackendAuth._();
   static final BackendAuth instance = BackendAuth._();
   BackendUser? currentUser;
+  BackendAuthStatus status = BackendAuthStatus.unauthenticated;
 
   Future<void> register(String email, String password) async {
     try {
@@ -99,31 +110,95 @@ class BackendAuth {
     );
   }
 
-  Future<void> signOut() async {
-    await GoogleSignIn().signOut();
-    await FirebaseAuth.instance.signOut();
-    currentUser = null;
-  }
+  Future<void> signOut() => _signOut(revokeAll: false);
 
-  Future<void> restoreSession() async {
-    final firebaseUser = FirebaseAuth.instance.currentUser;
-    if (firebaseUser == null) {
-      currentUser = null;
-      return;
+  Future<void> signOutEverywhere() => _signOut(revokeAll: true);
+
+  Future<void> _signOut({required bool revokeAll}) async {
+    http.Response? response;
+    try {
+      if (FirebaseAuth.instance.currentUser != null) {
+        response = await BackendClient.instance.request(
+          'POST',
+          revokeAll ? '/auth/logout-all' : '/auth/mfa/logout',
+        );
+      }
+    } finally {
+      try {
+        await GoogleSignIn().signOut();
+      } finally {
+        try {
+          await FirebaseAuth.instance.signOut();
+        } finally {
+          currentUser = null;
+          status = BackendAuthStatus.unauthenticated;
+        }
+      }
     }
-    await firebaseUser.reload();
-    final response = await BackendClient.instance.request('GET', '/auth/me');
-    if (response.statusCode >= 300) {
-      await signOut();
+    if (response != null && response.statusCode >= 300) {
       throw BackendAuthException(BackendClient.errorMessage(response));
     }
-    final data = BackendClient.decode(response);
+  }
+
+  Future<BackendAuthStatus> restoreSession() async {
+    var firebaseUser = FirebaseAuth.instance.currentUser;
+    if (firebaseUser == null) {
+      currentUser = null;
+      status = BackendAuthStatus.unauthenticated;
+      return status;
+    }
+    await firebaseUser.reload();
+    firebaseUser = FirebaseAuth.instance.currentUser;
+    if (firebaseUser == null) {
+      currentUser = null;
+      status = BackendAuthStatus.unauthenticated;
+      return status;
+    }
+    if (!firebaseUser.emailVerified) {
+      currentUser = BackendUser(
+        uid: firebaseUser.uid,
+        email: firebaseUser.email ?? '',
+        emailVerified: false,
+      );
+      status = BackendAuthStatus.emailVerificationRequired;
+      return status;
+    }
+
+    final response = await BackendClient.instance.request(
+      'GET',
+      '/auth/mfa/status',
+    );
+    if (response.statusCode >= 300) {
+      throw BackendAuthException(BackendClient.errorMessage(response));
+    }
+    final authStatus = BackendClient.decode(response)['status'];
+    if (authStatus == 'enrollment_required') {
+      status = BackendAuthStatus.mfaEnrollmentRequired;
+      return status;
+    }
+    if (authStatus == 'verification_required') {
+      status = BackendAuthStatus.mfaVerificationRequired;
+      return status;
+    }
+    if (authStatus != 'verified') {
+      throw const BackendAuthException('Unexpected MFA status from server.');
+    }
+
+    final profileResponse = await BackendClient.instance.request(
+      'GET',
+      '/auth/me',
+    );
+    if (profileResponse.statusCode >= 300) {
+      throw BackendAuthException(BackendClient.errorMessage(profileResponse));
+    }
+    final data = BackendClient.decode(profileResponse);
     currentUser = BackendUser(
       uid: data['id'] as String,
-      email: data['email'] as String,
-      emailVerified:
-          data['emailVerified'] as bool? ?? firebaseUser.emailVerified,
+      email: data['email'] as String? ?? firebaseUser.email ?? '',
+      emailVerified: data['emailVerified'] as bool? ?? true,
     );
+    status = BackendAuthStatus.authenticated;
+    return status;
   }
 
   Future<void> signInWithCredential(Object credential) {
@@ -141,8 +216,10 @@ class BackendAuth {
       if (currentUser != null && currentUser!.uid == fbUser.uid) {
         return currentUser;
       }
-      await restoreSession();
-      return currentUser;
+      final restoredStatus = await restoreSession();
+      return restoredStatus == BackendAuthStatus.authenticated
+          ? currentUser
+          : null;
     });
   }
 }
@@ -169,15 +246,41 @@ class BackendClient {
     if (authenticated) {
       token = await FirebaseAuth.instance.currentUser?.getIdToken();
     }
+    final appCheckToken = await _getAppCheckToken();
+    if (appCheckToken == null || appCheckToken.isEmpty) {
+      throw const BackendAuthException(
+        'Firebase App Check did not provide a valid token.',
+      );
+    }
     return _send(
       method,
       path,
       body: body,
       query: query,
       token: token,
+      appCheckToken: appCheckToken,
       bytes: bytes,
       contentType: contentType,
     );
+  }
+
+  Future<String?> _getAppCheckToken() async {
+    try {
+      return await FirebaseAppCheck.instance.getToken();
+    } catch (error) {
+      final detail = error.toString();
+      final platformHint =
+          !kIsWeb && defaultTargetPlatform == TargetPlatform.android
+          ? 'For an Android debug build, register its App Check debug token '
+                'in Firebase Console > App Check > Manage debug tokens, then '
+                'restart the app.'
+          : 'Check that this app is registered with the correct Firebase App '
+                'Check provider and that its attestation is configured.';
+      throw BackendAuthException(
+        'Could not obtain a Firebase App Check token. $platformHint '
+        'Details: $detail',
+      );
+    }
   }
 
   Future<http.Response> _send(
@@ -186,12 +289,14 @@ class BackendClient {
     Map<String, dynamic>? body,
     Map<String, String>? query,
     String? token,
+    String? appCheckToken,
     Uint8List? bytes,
     String? contentType,
   }) {
     final uri = Uri.parse('$baseUrl$path').replace(queryParameters: query);
     final headers = <String, String>{
       if (token != null) 'Authorization': 'Bearer $token',
+      if (appCheckToken != null) 'X-Firebase-AppCheck': appCheckToken,
       if (body != null) 'Content-Type': 'application/json',
       if (contentType != null) 'Content-Type': contentType,
     };
@@ -229,12 +334,19 @@ class BackendClient {
     if (cached != null) return cached;
     try {
       final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+      final appCheckToken = await _getAppCheckToken();
+      if (appCheckToken == null || appCheckToken.isEmpty) {
+        throw const BackendAuthException(
+          'Firebase App Check did not provide a valid token.',
+        );
+      }
       final client = http.Client();
       try {
         // Step 1 — authenticated request, do NOT follow redirects automatically.
         final request = http.Request('GET', Uri.parse(url))
           ..followRedirects = false
           ..headers['Authorization'] = token != null ? 'Bearer $token' : '';
+        request.headers['X-Firebase-AppCheck'] = appCheckToken;
         final streamed = await client.send(request);
 
         Uint8List? bytes;
@@ -292,7 +404,10 @@ class BackendClient {
     var trimmed = url.trim();
     // Legacy rows may still point at the old POST presigned-download endpoint;
     // rewrite them to the GET download redirect endpoint.
-    trimmed = trimmed.replaceAll('/storage/presigned-download/', '/storage/download/');
+    trimmed = trimmed.replaceAll(
+      '/storage/presigned-download/',
+      '/storage/download/',
+    );
     if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
       return trimmed;
     }
@@ -418,7 +533,9 @@ class BackendQuery implements Future<dynamic> {
 
     if (isProfileRequest) {
       // Profiles use a dedicated code path unchanged from before.
-      final requestMethod = (method == 'POST' || method == 'PATCH') ? 'POST' : method;
+      final requestMethod = (method == 'POST' || method == 'PATCH')
+          ? 'POST'
+          : method;
       final requestBody = requestMethod == 'POST'
           ? {'data': _profileData(body ?? const {})}
           : body;
@@ -434,7 +551,12 @@ class BackendQuery implements Future<dynamic> {
       final records = decoded is List ? decoded : [decoded];
       final profiles = records
           .whereType<Map<String, dynamic>>()
-          .map((p) => {...p, 'profile_image': p['photo_url'] ?? p['profile_image']})
+          .map(
+            (p) => {
+              ...p,
+              'profile_image': p['photo_url'] ?? p['profile_image'],
+            },
+          )
           .toList();
       if (single) {
         if (profiles.isEmpty && required) {
@@ -452,7 +574,9 @@ class BackendQuery implements Future<dynamic> {
 
     if (method == 'DELETE') {
       if (idFilter == null) {
-        throw BackendAuthException('DELETE requires an id filter on table $table');
+        throw BackendAuthException(
+          'DELETE requires an id filter on table $table',
+        );
       }
       final response = await client.request('DELETE', '$basePath/$idFilter');
       if (response.statusCode >= 300) {
@@ -463,7 +587,9 @@ class BackendQuery implements Future<dynamic> {
 
     if (method == 'PATCH') {
       if (idFilter == null) {
-        throw BackendAuthException('PATCH requires an id filter on table $table');
+        throw BackendAuthException(
+          'PATCH requires an id filter on table $table',
+        );
       }
       final response = await client.request(
         'PATCH',
@@ -496,19 +622,28 @@ class BackendQuery implements Future<dynamic> {
 
     // Host view: no guestId filter means "all memories/wishes for my guests"
     // — the backend provides dedicated /host endpoints for that.
-    final isHostScopedFetch = (table == 'memories' || table == 'sign_board_wishes') &&
+    final isHostScopedFetch =
+        (table == 'memories' || table == 'sign_board_wishes') &&
         guestIdFilter == null;
     final getPath = isHostScopedFetch ? '$basePath/host' : basePath;
 
     if (guestIdFilter != null) query['guestId'] = guestIdFilter;
 
-    final response = await client.request('GET', getPath, query: query.isEmpty ? null : query);
+    final response = await client.request(
+      'GET',
+      getPath,
+      query: query.isEmpty ? null : query,
+    );
     if (response.statusCode >= 300) {
       throw BackendAuthException(BackendClient.errorMessage(response));
     }
     final decoded = jsonDecode(response.body);
     // The backend returns a plain list; normalise to list.
-    final list = decoded is List ? decoded : (decoded is Map && decoded.containsKey('data') ? decoded['data'] : [decoded]);
+    final list = decoded is List
+        ? decoded
+        : (decoded is Map && decoded.containsKey('data')
+              ? decoded['data']
+              : [decoded]);
     if (single) {
       if ((list as List).isEmpty && required) {
         throw BackendAuthException('$table record not found');
@@ -519,7 +654,8 @@ class BackendQuery implements Future<dynamic> {
           (r) => r is Map && (r['id'] == idFilter),
           orElse: () => null,
         );
-        if (match == null && required) throw BackendAuthException('$table record not found');
+        if (match == null && required)
+          throw BackendAuthException('$table record not found');
         return match;
       }
       return list.isEmpty ? null : list.first;
@@ -527,8 +663,11 @@ class BackendQuery implements Future<dynamic> {
     // Apply client-side filters for fields the backend does not accept as query params.
     var result = list.cast<dynamic>();
     for (final entry in filters.entries) {
-      if (entry.key == 'guest_id' || entry.key == 'guestId') continue; // already sent as query
-      result = result.where((r) => r is Map && r[entry.key]?.toString() == entry.value).toList();
+      if (entry.key == 'guest_id' || entry.key == 'guestId')
+        continue; // already sent as query
+      result = result
+          .where((r) => r is Map && r[entry.key]?.toString() == entry.value)
+          .toList();
     }
     return result;
   }
@@ -675,7 +814,8 @@ class _AuthImageState extends State<AuthImage> {
           return SizedBox(
             width: widget.width,
             height: widget.height,
-            child: widget.loadingWidget ??
+            child:
+                widget.loadingWidget ??
                 const Center(child: CircularProgressIndicator(strokeWidth: 2)),
           );
         }
@@ -684,7 +824,8 @@ class _AuthImageState extends State<AuthImage> {
           return SizedBox(
             width: widget.width,
             height: widget.height,
-            child: widget.errorWidget ??
+            child:
+                widget.errorWidget ??
                 Container(
                   color: Colors.grey[200],
                   child: const Icon(Icons.broken_image, color: Colors.grey),
@@ -767,10 +908,10 @@ class _AuthCircleAvatarState extends State<AuthCircleAvatar> {
         final bytes = snap.data;
         return CircleAvatar(
           radius: widget.radius,
-          backgroundImage:
-              bytes != null && bytes.isNotEmpty ? MemoryImage(bytes) : null,
-          child:
-              bytes == null || bytes.isEmpty
+          backgroundImage: bytes != null && bytes.isNotEmpty
+              ? MemoryImage(bytes)
+              : null,
+          child: bytes == null || bytes.isEmpty
               ? (widget.fallbackChild ?? const Icon(Icons.person))
               : null,
         );

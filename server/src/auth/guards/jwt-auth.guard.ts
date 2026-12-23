@@ -1,28 +1,27 @@
-import {
-  CanActivate,
-  ExecutionContext,
-  Injectable,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { ExecutionContext, Injectable } from '@nestjs/common';
 import type { Request } from 'express';
+import { FirebaseTokenPayload } from '../auth.types';
+import { FirebaseAppCheckService } from '../firebase-app-check.service';
 import { FirebaseAuthService } from '../firebase-auth.service';
+import { MfaService } from '../mfa.service';
+import { FirebaseAuthGuard } from './firebase-auth.guard';
 
 @Injectable()
-export class JwtAuthGuard implements CanActivate {
-  constructor(private readonly firebaseAuth: FirebaseAuthService) {}
+export class JwtAuthGuard extends FirebaseAuthGuard {
+  constructor(
+    firebaseAuth: FirebaseAuthService,
+    appCheck: FirebaseAppCheckService,
+    private readonly mfa: MfaService,
+  ) {
+    super(firebaseAuth, appCheck);
+  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest<Request>();
-    const authorization = request.headers.authorization;
-    if (!authorization?.startsWith('Bearer ')) {
-      throw new UnauthorizedException('Firebase ID token required');
-    }
-    const idToken = authorization.slice(7).trim();
-    if (!idToken) {
-      throw new UnauthorizedException('Firebase ID token required');
-    }
-    (request as Request & { user: unknown }).user =
-      await this.firebaseAuth.verifyAndSync(idToken);
+    await super.canActivate(context);
+    const request = context
+      .switchToHttp()
+      .getRequest<Request & { user: FirebaseTokenPayload }>();
+    await this.mfa.assertActiveSession(request.user);
     return true;
   }
 }

@@ -1,16 +1,35 @@
-import { Controller, Get, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
 import { Request } from 'express';
 import { AuthService } from './auth.service';
+import { FirebaseAuthService } from './firebase-auth.service';
 import { FirebaseTokenPayload } from './auth.types';
+import { FirebaseAuthGuard } from './guards/firebase-auth.guard';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { PerUserRateLimitGuard } from './guards/per-user-rate-limit.guard';
+import { MfaService } from './mfa.service';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(
+    private readonly auth: AuthService,
+    private readonly firebaseAuth: FirebaseAuthService,
+    private readonly mfa: MfaService,
+  ) {}
 
   @Get('me')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, PerUserRateLimitGuard)
   me(@Req() request: Request & { user: FirebaseTokenPayload }) {
     return this.auth.currentFirebaseUser(request.user);
+  }
+
+  @Post('logout-all')
+  // Self-revocation must remain available when password reauthentication refreshes auth_time.
+  @UseGuards(FirebaseAuthGuard, PerUserRateLimitGuard)
+  async logoutAll(
+    @Req() request: Request & { user: FirebaseTokenPayload },
+  ): Promise<{ loggedOut: true }> {
+    await this.firebaseAuth.revokeRefreshTokens(request.user.uid);
+    await this.mfa.revokeAllSessions(request.user.databaseUserId);
+    return { loggedOut: true };
   }
 }

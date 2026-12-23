@@ -10,11 +10,12 @@ import { Request } from 'express';
 import { FirebaseTokenPayload } from '../auth/auth.types';
 import { PrismaService } from '../prisma.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { PerUserRateLimitGuard } from '../auth/guards/per-user-rate-limit.guard';
 
 type AuthenticatedRequest = Request & { user: FirebaseTokenPayload };
 
 @Controller('rpc')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, PerUserRateLimitGuard)
 export class RpcController {
   constructor(private readonly prisma: PrismaService) {}
 

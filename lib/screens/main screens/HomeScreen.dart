@@ -5,7 +5,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:google_sign_in/google_sign_in.dart' show GoogleSignIn;
 import 'package:wedconnect/Authentication/Wrapper.dart';
 import 'package:wedconnect/Reusable%20components/Button3.dart';
 import 'package:wedconnect/Reusable%20components/CustomUploadingButton.dart';
@@ -27,10 +26,16 @@ class HomeScreen extends StatefulWidget {
 }
 
 Future<void> signout() async {
-  final GoogleSignIn googleSignIn = GoogleSignIn();
-  await googleSignIn.signOut();
-  await FirebaseAuth.instance.signOut();
+  String? logoutWarning;
+  try {
+    await BackendAuth.instance.signOut();
+  } catch (error) {
+    logoutWarning = error.toString();
+  }
   Get.offAll(() => const Wrapper());
+  if (logoutWarning != null) {
+    Get.snackbar('Signed out locally', logoutWarning);
+  }
 }
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
@@ -43,7 +48,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String errorMessage = '';
   Uint8List? _mapImageBytes;
   int _selectedIndex = 0; // For bottom navigation bar
-  int _imageRefreshKey = 0; // Incremented after every data reload to bust AuthImage cache
+  int _imageRefreshKey =
+      0; // Incremented after every data reload to bust AuthImage cache
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   late final List<Widget> _pages = [
@@ -242,7 +248,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ? profileImage
                       : null,
                   radius: 50,
-                  fallbackChild: const Icon(Icons.person, size: 50, color: Colors.white),
+                  fallbackChild: const Icon(
+                    Icons.person,
+                    size: 50,
+                    color: Colors.white,
+                  ),
                 ),
                 SizedBox(height: 10),
                 Text(
@@ -592,7 +602,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               children: [
                 Positioned.fill(
                   child: coverUrl != null && coverUrl.isNotEmpty
-                      ? AuthImage(key: ValueKey('cover_$_imageRefreshKey'), url: coverUrl, fit: BoxFit.cover)
+                      ? AuthImage(
+                          key: ValueKey('cover_$_imageRefreshKey'),
+                          url: coverUrl,
+                          fit: BoxFit.cover,
+                        )
                       : Container(
                           color: Colors.blueGrey,
                           child: const Center(

@@ -3,6 +3,7 @@ export interface FirebaseTokenPayload {
   uid: string;
   email?: string;
   emailVerified: boolean;
+  authTime: number;
   databaseUserId: string;
   roles: string[];
   permissions: string[];
