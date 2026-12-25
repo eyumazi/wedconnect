@@ -1,6 +1,7 @@
 import {
   CallHandler,
   ExecutionContext,
+  Inject,
   Injectable,
   NestInterceptor,
 } from '@nestjs/common';
@@ -14,7 +15,9 @@ type RequestWithUser = Request & { user?: FirebaseTokenPayload };
 
 @Injectable()
 export class SecurityAuditInterceptor implements NestInterceptor {
-  constructor(private readonly audit: SecurityAuditService) {}
+  constructor(
+    @Inject(SecurityAuditService) private readonly audit: SecurityAuditService,
+  ) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const request = context.switchToHttp().getRequest<RequestWithUser>();
