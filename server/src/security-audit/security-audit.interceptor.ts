@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { Observable, concatMap } from 'rxjs';
 import type { Request } from 'express';
 import type { FirebaseTokenPayload } from '../auth/auth.types';
-import type { SecurityAuditService } from './security-audit.service';
+import { SecurityAuditService } from './security-audit.service';
 
 type RequestWithUser = Request & { user?: FirebaseTokenPayload };
 

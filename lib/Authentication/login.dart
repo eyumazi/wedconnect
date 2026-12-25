@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
@@ -6,6 +8,7 @@ import 'package:wedconnect/Authentication/ForgotPassword.dart';
 import 'package:wedconnect/Authentication/QRCodeScanningPage.dart';
 import 'package:wedconnect/Authentication/signup.dart';
 import 'package:wedconnect/Authentication/Wrapper.dart';
+import 'package:wedconnect/Authentication/login_gateway.dart';
 
 class Login extends StatefulWidget {
   const Login({super.key});
@@ -19,36 +22,52 @@ class _LoginState extends State<Login> {
   final TextEditingController passwordController = TextEditingController();
   bool _isLoading = false;
   bool _obscurePassword = true;
+  Timer? _lockoutTimer;
+  DateTime? _lockedUntil;
+  int _remainingLockoutSeconds = 0;
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
 
+  @override
+  void dispose() {
+    _lockoutTimer?.cancel();
+    emailController.dispose();
+    passwordController.dispose();
+    super.dispose();
+  }
+
   Future<void> signin() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_remainingLockoutSeconds > 0 || !_formKey.currentState!.validate()) {
+      return;
+    }
 
     setState(() {
       _isLoading = true;
     });
 
     try {
-      // Sign in with Firebase Auth
-      await FirebaseAuth.instance.signInWithEmailAndPassword(
+      final customToken = await signInThroughLockoutGateway(
         email: emailController.text.trim(),
-        password: passwordController.text.trim(),
+        password: passwordController.text,
       );
+      await FirebaseAuth.instance.signInWithCustomToken(customToken);
 
       final user = FirebaseAuth.instance.currentUser;
 
       if (user != null) {
         Get.offAll(() => const Wrapper());
       }
+    } on LoginGatewayException catch (e) {
+      if (e.code == 'account-locked') {
+        _startLockoutCountdown(e.retryAfterSeconds ?? 300);
+      } else {
+        final errorMessage = e.code == 'invalid-credentials'
+            ? 'Incorrect email or password'
+            : 'Sign-in is temporarily unavailable. Please try again.';
+        _showLoginError(errorMessage);
+      }
     } on FirebaseAuthException catch (e) {
       String errorMessage;
       switch (e.code) {
-        case 'user-not-found':
-          errorMessage = 'No account found with this email';
-          break;
-        case 'wrong-password':
-          errorMessage = 'Incorrect password';
-          break;
         case 'invalid-email':
           errorMessage = 'Invalid email address';
           break;
@@ -59,29 +78,7 @@ class _LoginState extends State<Login> {
           errorMessage = 'Login failed. Please try again';
       }
 
-      Get.snackbar(
-        '',
-        '',
-        titleText: Text(
-          'Login Failed',
-          style: GoogleFonts.inter(
-            fontSize: 15,
-            fontWeight: FontWeight.w500,
-            color: Colors.white,
-          ),
-        ),
-        messageText: Text(
-          errorMessage,
-          style: GoogleFonts.inter(
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            color: Colors.white,
-          ),
-        ),
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: Color(0xFFFE96AF),
-        colorText: Colors.white,
-      );
+      _showLoginError(errorMessage);
     } catch (e) {
       debugPrint('Unexpected error during login: $e');
       Get.snackbar(
@@ -96,6 +93,61 @@ class _LoginState extends State<Login> {
         _isLoading = false;
       });
     }
+  }
+
+  void _showLoginError(String message) {
+    Get.snackbar(
+      '',
+      '',
+      titleText: Text(
+        'Login Failed',
+        style: GoogleFonts.inter(
+          fontSize: 15,
+          fontWeight: FontWeight.w500,
+          color: Colors.white,
+        ),
+      ),
+      messageText: Text(
+        message,
+        style: GoogleFonts.inter(
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          color: Colors.white,
+        ),
+      ),
+      snackPosition: SnackPosition.BOTTOM,
+      backgroundColor: Color(0xFFFE96AF),
+      colorText: Colors.white,
+    );
+  }
+
+  void _startLockoutCountdown(int seconds) {
+    _lockoutTimer?.cancel();
+    final duration = Duration(seconds: seconds.clamp(1, 300).toInt());
+    _lockedUntil = DateTime.now().add(duration);
+    setState(() => _remainingLockoutSeconds = duration.inSeconds);
+    _lockoutTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted || _lockedUntil == null) {
+        timer.cancel();
+        return;
+      }
+      final remaining = _lockedUntil!.difference(DateTime.now()).inSeconds;
+      if (remaining <= 0) {
+        timer.cancel();
+        setState(() {
+          _lockedUntil = null;
+          _remainingLockoutSeconds = 0;
+        });
+      } else {
+        setState(() => _remainingLockoutSeconds = remaining);
+      }
+    });
+  }
+
+  String get _lockoutCountdownText {
+    final minutes = (_remainingLockoutSeconds ~/ 60).toString().padLeft(2, '0');
+    final seconds = (_remainingLockoutSeconds % 60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
   }
 
   @override
@@ -277,7 +329,9 @@ class _LoginState extends State<Login> {
                       ],
                     ),
                     child: ElevatedButton(
-                      onPressed: _isLoading ? null : signin,
+                      onPressed: _isLoading || _remainingLockoutSeconds > 0
+                          ? null
+                          : signin,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.transparent,
                         shadowColor: Colors.transparent,
@@ -319,6 +373,38 @@ class _LoginState extends State<Login> {
                             ),
                     ),
                   ),
+
+                  if (_remainingLockoutSeconds > 0) ...[
+                    const SizedBox(height: 16),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: Colors.red.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: Colors.red.shade300),
+                      ),
+                      child: Column(
+                        children: [
+                          Text(
+                            'Sign-in temporarily locked',
+                            style: GoogleFonts.inter(
+                              color: Colors.red.shade700,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Try again in $_lockoutCountdownText',
+                            style: GoogleFonts.inter(
+                              color: Colors.red.shade700,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
 
                   SizedBox(height: 30),
 
