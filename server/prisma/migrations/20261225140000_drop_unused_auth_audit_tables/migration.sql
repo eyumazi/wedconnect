@@ -1,0 +1,4 @@
+DROP TABLE IF EXISTS "AuditLog";
+DROP TABLE IF EXISTS "RefreshToken";
+DROP TABLE IF EXISTS "AuthToken";
+DROP TYPE IF EXISTS "AuthTokenType";

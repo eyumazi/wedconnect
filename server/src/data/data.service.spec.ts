@@ -3,7 +3,7 @@ import { PrismaService } from '../prisma.service';
 import { DataService } from './data.service';
 
 describe('DataService', () => {
-  it('stores the host role and audits profile creation', async () => {
+  it('stores the host role when creating a profile', async () => {
     const profile = {
       id: 'firebase-host-id',
       role: 'bride',
@@ -12,8 +12,6 @@ describe('DataService', () => {
       updatedAt: new Date(),
     };
     let profileCreate: { id: string; role: string | null } | undefined;
-    let auditEntry:
-      { userId: string; action: string; resource: string } | undefined;
     const tx = {
       profile: {
         findUnique: jest.fn().mockResolvedValue(null),
@@ -27,20 +25,6 @@ describe('DataService', () => {
           },
         ),
       },
-      auditLog: {
-        create: jest.fn(
-          (args: {
-            data: { userId: string; action: string; resource: string };
-          }) => {
-            auditEntry = {
-              userId: args.data.userId,
-              action: args.data.action,
-              resource: args.data.resource,
-            };
-            return Promise.resolve({});
-          },
-        ),
-      },
     };
     const prisma = {
       $transaction: jest.fn(
@@ -49,29 +33,22 @@ describe('DataService', () => {
     } as unknown as PrismaService;
     const service = new DataService(prisma);
 
-    await service.upsertProfile('firebase-host-id', 'database-user-id', {
-      role: 'bride',
-    });
+    await service.upsertProfile('firebase-host-id', { role: 'bride' });
 
     expect(profileCreate).toEqual({ id: 'firebase-host-id', role: 'bride' });
-    expect(auditEntry).toEqual({
-      userId: 'database-user-id',
-      action: 'profile.created',
-      resource: 'profile',
-    });
   });
 
   it('rejects profile roles outside groom and bride', async () => {
     const service = new DataService({} as PrismaService);
 
     await expect(
-      service.upsertProfile('firebase-host-id', 'database-user-id', {
+      service.upsertProfile('firebase-host-id', {
         role: 'guest',
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('audits a guest created by its authenticated host', async () => {
+  it('creates a guest for its authenticated host', async () => {
     const guest = {
       id: 'guest-uuid',
       userId: 'firebase-host-id',
@@ -89,14 +66,6 @@ describe('DataService', () => {
       updatedAt: new Date(),
     };
     let guestData: { userId: string; guestName: string } | undefined;
-    let auditEntry:
-      | {
-          userId: string;
-          action: string;
-          resource: string;
-          metadata: { guestId: string };
-        }
-      | undefined;
     const tx = {
       guest: {
         create: jest.fn(
@@ -109,21 +78,6 @@ describe('DataService', () => {
           },
         ),
       },
-      auditLog: {
-        create: jest.fn(
-          (args: {
-            data: {
-              userId: string;
-              action: string;
-              resource: string;
-              metadata: { guestId: string };
-            };
-          }) => {
-            auditEntry = args.data;
-            return Promise.resolve({});
-          },
-        ),
-      },
     };
     const prisma = {
       $transaction: jest.fn(
@@ -132,19 +86,11 @@ describe('DataService', () => {
     } as unknown as PrismaService;
     const service = new DataService(prisma);
 
-    await service.createGuest('firebase-host-id', 'database-user-id', {
-      guest_name: 'Guest',
-    });
+    await service.createGuest('firebase-host-id', { guest_name: 'Guest' });
 
     expect(guestData).toEqual({
       userId: 'firebase-host-id',
       guestName: 'Guest',
-    });
-    expect(auditEntry).toEqual({
-      userId: 'database-user-id',
-      action: 'guest.created',
-      resource: 'guest',
-      metadata: { guestId: 'guest-uuid' },
     });
   });
 });

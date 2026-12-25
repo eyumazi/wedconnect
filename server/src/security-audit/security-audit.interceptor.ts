@@ -7,8 +7,8 @@ import {
 import { randomUUID } from 'node:crypto';
 import { Observable, concatMap } from 'rxjs';
 import type { Request } from 'express';
-import { FirebaseTokenPayload } from '../auth/auth.types';
-import { SecurityAuditService } from './security-audit.service';
+import type { FirebaseTokenPayload } from '../auth/auth.types';
+import type { SecurityAuditService } from './security-audit.service';
 
 type RequestWithUser = Request & { user?: FirebaseTokenPayload };
 
@@ -37,15 +37,24 @@ export class SecurityAuditInterceptor implements NestInterceptor {
       (/^\/api\/(auth|storage|data|rpc)(\/|$)/.test(request.originalUrl) ||
         resource.startsWith('/auth/'));
     const isAuthAccepted = resource.endsWith('/auth/me');
-    const eventType = isAdmin && (isMutation || isSensitiveRead)
-      ? 'administrative.action'
-      : isAuthAccepted
-        ? 'authentication.success'
-        : isMutation
-          ? 'data.change'
-          : isSensitiveRead
-            ? 'sensitive.access'
-            : 'api.access';
+    const logoutScope = resource.endsWith('/auth/logout-all')
+      ? 'all'
+      : resource.endsWith('/auth/mfa/logout')
+        ? 'current'
+        : undefined;
+    const eventType = logoutScope === 'all'
+      ? 'session.logout_all'
+      : logoutScope
+        ? 'session.logout'
+        : isAdmin && (isMutation || isSensitiveRead)
+          ? 'administrative.action'
+          : isAuthAccepted
+            ? 'authentication.success'
+            : isMutation
+              ? 'data.change'
+              : isSensitiveRead
+                ? 'sensitive.access'
+                : 'api.access';
 
     return next.handle().pipe(
       concatMap(async (result) => {
@@ -65,6 +74,7 @@ export class SecurityAuditInterceptor implements NestInterceptor {
           details: {
             statusCode: response.statusCode ?? 200,
             authorizationDecision: isAuthenticated ? 'allowed' : 'not_applicable',
+            ...(logoutScope ? { logoutScope } : {}),
           },
         });
         return result;

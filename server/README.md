@@ -176,6 +176,23 @@ The Flutter password-change flow requires reauthentication and requests
 server-side revocation of Firebase refresh tokens and MFA sessions; password
 reset links are sent by Firebase Authentication.
 
+The Flutter client sends Firebase ID-token JWTs in the `Authorization: Bearer`
+header. Nest verifies them with Firebase Admin and checks revocation. Current
+device sign-out revokes its MFA session; “sign out everywhere” also revokes
+Firebase refresh tokens. Audit events use `session.logout` and
+`session.logout_all`. The 30-minute idle and 12-hour absolute limits are
+enforced by the server's MFA session record as well as the client's idle timer.
+Firebase owns ID-token renewal; this app does not implement a separate
+refresh-token rotation endpoint. If policy requires app-managed rotation,
+that would need a separate session design instead of adding a second token
+system alongside Firebase without review.
+
+Requests use bearer headers rather than cookies, so browser requests do not
+send authentication automatically and cookie-based CSRF protection is not
+needed for the current API flow. Firebase Auth handles client persistence; on
+web, Firebase stores auth state in IndexedDB by default. This is not an
+HttpOnly cookie, so web XSS defenses remain important.
+
 Firebase controls credential hashing, failed-password protections, and
 ID/refresh-token lifecycle; this app does not implement its own password-hash
 database, lockout counter, or rotating refresh-token family. Configure provider

@@ -31,11 +31,7 @@ export class DataController {
 
   @Post('profiles')
   profile(@Req() req: AuthenticatedRequest, @Body() dto: DataDto) {
-    return this.data.upsertProfile(
-      req.user.sub,
-      req.user.databaseUserId,
-      dto.data,
-    );
+    return this.data.upsertProfile(req.user.sub, dto.data);
   }
 
   @Get('weddings')
@@ -66,7 +62,6 @@ export class DataController {
   guest(@Req() req: AuthenticatedRequest, @Body() dto: DataDto) {
     return this.data.createGuest(
       req.user.sub,
-      req.user.databaseUserId,
       dto.data,
     );
   }

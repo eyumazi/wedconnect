@@ -47,6 +47,7 @@ flutter {
     source = "../.."
 }
 dependencies {
+    implementation("androidx.appcompat:appcompat:1.7.0")
     // Import the Firebase BoM
     implementation(platform("com.google.firebase:firebase-bom:34.7.0"))
 

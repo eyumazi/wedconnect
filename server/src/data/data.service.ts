@@ -125,7 +125,6 @@ export class DataService {
 
   async upsertProfile(
     userId: string,
-    _actorUserId: string,
     data: Record<string, unknown>,
   ) {
     const role = nullableString(data, 'role');
@@ -243,7 +242,6 @@ export class DataService {
 
   async createGuest(
     userId: string,
-    actorUserId: string,
     data: Record<string, unknown>,
   ) {
     return this.prisma.$transaction(async (tx) => {

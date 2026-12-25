@@ -4,6 +4,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:wedconnect/Authentication/EmailVerification.dart';
+import 'package:wedconnect/Authentication/biometric_session_gate.dart';
 import 'package:wedconnect/Authentication/mfa_screens.dart';
 import 'package:wedconnect/screens/Form%20Screens/ProfileSetup.dart';
 import 'package:wedconnect/screens/main%20screens/HomeScreen.dart';
@@ -11,7 +12,9 @@ import 'package:wedconnect/screens/splashscreen.dart';
 import 'package:wedconnect/services/backend_client.dart';
 
 class Wrapper extends StatelessWidget {
-  const Wrapper({super.key});
+  const Wrapper({super.key, this.authenticatorJustVerified = false});
+
+  final bool authenticatorJustVerified;
 
   @override
   Widget build(BuildContext context) {
@@ -43,11 +46,15 @@ class Wrapper extends StatelessWidget {
                   return const EmailVerification();
                 case BackendAuthStatus.mfaEnrollmentRequired:
                   return MfaEnrollmentScreen(
-                    onComplete: () => Get.offAll(() => const Wrapper()),
+                    onComplete: () => Get.offAll(
+                      () => const Wrapper(authenticatorJustVerified: true),
+                    ),
                   );
                 case BackendAuthStatus.mfaVerificationRequired:
                   return MfaVerificationScreen(
-                    onComplete: () => Get.offAll(() => const Wrapper()),
+                    onComplete: () => Get.offAll(
+                      () => const Wrapper(authenticatorJustVerified: true),
+                    ),
                   );
                 case BackendAuthStatus.authenticated:
                   return FutureBuilder<dynamic>(
@@ -62,7 +69,11 @@ class Wrapper extends StatelessWidget {
                           message: profileSnapshot.error.toString(),
                         );
                       }
-                      return profileSnapshot.data as Widget;
+                      return BiometricSessionGate(
+                        key: ValueKey(user.uid),
+                        authenticatorJustVerified: authenticatorJustVerified,
+                        child: profileSnapshot.data as Widget,
+                      );
                     },
                   );
                 case BackendAuthStatus.unauthenticated:
