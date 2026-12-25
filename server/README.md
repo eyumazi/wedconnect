@@ -45,14 +45,15 @@ Before deploying the app changes:
    A `--dart-define` overrides the client env value. The site key is public
    configuration, not a secret, and belongs to the Flutter client: do not add
    it to `server/.env` or Render. The backend only verifies the resulting App
-   Check token using its existing Firebase Admin credentials. When the key is
-   present, Android debug builds use reCAPTCHA Enterprise instead of the debug
-   provider. Otherwise, on the first Android debug launch, copy the debug token
-   printed in the device logs into Firebase Console > App Check > Manage debug
-   tokens. Alternatively, pass an already-registered token to debug builds
-   with `--dart-define=ANDROID_APP_CHECK_DEBUG_TOKEN=<registered-token>`.
-   Never commit debug tokens. Register debug-provider tokens for local Apple
-   debug builds as well.
+   Check token using its existing Firebase Admin credentials. Android debug
+   builds use `AndroidDebugProvider`; Android release builds use
+   `AndroidReCaptchaProvider` with the site key. For a debug build, register
+   its printed token in Firebase Console > App Check > Manage debug tokens,
+   or pass a registered token with
+   `--dart-define=ANDROID_APP_CHECK_DEBUG_TOKEN=<registered-token>`. A local
+   define file can be used with
+   `--dart-define-from-file=.appcheck-debug.local.json`. Never commit debug
+   tokens. Register debug-provider tokens for local Apple debug builds as well.
    Release Windows builds are intentionally blocked because Firebase App Check
    has no supported release attestation provider for Windows.
 2. Set `MFA_ENCRYPTION_KEY` in Render to a base64-encoded random 32-byte key.
@@ -75,13 +76,12 @@ Before deploying the app changes:
 
 ## App Check troubleshooting
 
-Debug builds use platform debug providers (Android `AndroidDebugProvider`,
-Apple `AppleDebugProvider`, Web `WebDebugProvider`) and do not exercise the
-release attestation path. On Android, the app switches to reCAPTCHA Enterprise
-when `ANDROID_RECAPTCHA_ENTERPRISE_SITE_KEY` is configured through a
-`--dart-define` or the client-only `assets/app.env`; otherwise it uses the
-Android debug provider in debug mode and requires the reCAPTCHA Enterprise key
-in release mode.
+Debug builds use platform debug providers. Android debug builds use
+`AndroidDebugProvider` and require a registered debug token when App Check
+enforcement is enabled. Android release builds use `AndroidReCaptchaProvider`
+with the public key configured in `assets/app.env` or supplied with
+`--dart-define`. Do not test Android release attestation on an emulator; use a
+physical device with working Google Play services.
 
 If the Android logs show:
 
@@ -120,6 +120,15 @@ debug token. It does not by itself explain the error screen above. reCAPTCHA v3
 is the Web App Check provider; Android uses reCAPTCHA Enterprise or Play
 Integrity, and Apple uses App Attest. Enforcing App Check for Firebase
 Authentication requires Firebase Authentication with Identity Platform.
+
+If an Android debug build logs `rCEAppCheckProvider`, it is running a stale
+build or a build configured to use production reCAPTCHA. Reinstall the current
+debug build, which uses `AndroidDebugProvider`. The emulator's
+`StandardIntegrity ... Failed to bind to the service` message is expected when
+Google Play services are unavailable in that emulator image. For release
+reCAPTCHA failures, verify the site key is registered for the Android app in
+Firebase App Check, then test on a physical device with working Google Play
+services.
 
 ## Migration variables
 
@@ -182,3 +191,15 @@ Render service is scaled to multiple instances.
 4. Add protected feature endpoints and migrate Flutter calls behind one API client.
 5. Run authentication, authorization, import reconciliation, and security tests.
 6. Cut over production only after a rollback export and token/session invalidation plan are approved.
+
+## Security audit logging
+
+The API writes security events to `SecurityAuditEvent` in PostgreSQL. Event payloads include actor ID, username, client IP, user agent, request ID, route, action, outcome, and safe status details; payloads are encrypted with AES-256-GCM using `AUDIT_LOG_MASTER_KEY`. The key must be a base64 encoding of 32 random bytes and must be different from `MFA_ENCRYPTION_KEY`. Keep it in the local ignored `.env` and the API host's secret store. Losing or rotating it without a planned re-encryption/export means old audit payloads cannot be decrypted. Username and IP are also represented by keyed fingerprints for alert aggregation; those fingerprints are covered by the ledger integrity hash.
+
+The database event ledger is serialized and linked with keyed HMAC hashes. Expired events are removed after 365 days by default (minimum 30 days); signed checkpoints preserve evidence that the remaining chain continues from the deleted prefix. Render receives structured logs without usernames or IPs and serves as the current centralized operational log view. Use Render's access controls for log access; database access is limited to trusted operators. There is no user-facing audit-log endpoint.
+
+Security alerts for critical failures, configuration changes, administrative actions, repeated authentication/authorization/rate-limit failures, and unusually frequent sensitive reads appear in the Render log stream. Set `SECURITY_ALERT_WEBHOOK_URL` to an HTTPS SIEM/incident endpoint to forward signed alert events. Repeated failures alert at every tenth event per IP (or actor where no IP exists) within five minutes; sensitive reads alert every twentieth event per actor/IP pair. Define the recipient and escalation schedule in the receiving incident system; no destination or on-call contact is currently configured. Render log retention and access depend on the service plan and organization settings.
+
+Authentication uses the Firebase client SDK directly. A successful `/auth/me` call proves a Firebase token was accepted; a Nest 401 is logged as an authentication failure. Failed password attempts that never reach Nest cannot be written to this database by the API. Enable and export Firebase Authentication audit logs through the Firebase/Google Cloud logging integration if those individual attempts must be included. No dedicated SIEM dashboard or alert recipient is configured yet; Render Logs is the current operational view.
+
+To verify database writes and the encrypted hash chain against the configured `DATABASE_URL`, run `npx tsx scripts/verify-security-audit.ts` from `server`. It writes one synthetic `audit.verification` event, checks that the row is present, then verifies the ledger and prints only counts and integrity status. Do not expose decrypted audit data through public API routes.

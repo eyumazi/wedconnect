@@ -13,15 +13,6 @@ export class AuthService {
     roles: string[];
     permissions: string[];
   }> {
-    await this.prisma.auditLog.create({
-      data: {
-        userId: payload.databaseUserId,
-        action: 'firebase.session.restored',
-        resource: 'profile',
-        metadata: { uid: payload.uid },
-      },
-    });
-
     return {
       id: payload.uid,
       email: payload.email ?? null,

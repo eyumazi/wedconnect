@@ -62,7 +62,7 @@ Future<void> main() async {
       );
     }
     await FirebaseAppCheck.instance.activate(
-      providerAndroid: kDebugMode && configuredAndroidRecaptchaSiteKey.isEmpty
+      providerAndroid: kDebugMode
           ? androidDebugToken.isEmpty
                 ? const AndroidDebugProvider()
                 : AndroidDebugProvider(debugToken: androidDebugToken)

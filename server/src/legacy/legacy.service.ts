@@ -4,7 +4,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 
 const TABLES = new Set([
@@ -83,7 +82,7 @@ export class LegacyService {
   async mutate(
     table: string,
     userId: string,
-    actorUserId: string,
+    _actorUserId: string,
     method: string,
     body: Record<string, unknown> | undefined,
     filters: Record<string, string>,
@@ -132,7 +131,6 @@ export class LegacyService {
           ...values,
         );
         const record = (rows as Array<Record<string, unknown>>)[0];
-        await this.auditMutation(tx, actorUserId, table, 'created', record?.id);
         return record;
       });
     }
@@ -154,7 +152,6 @@ export class LegacyService {
           ...values,
         );
         if (!count) throw new NotFoundException('Record not found');
-        await this.auditMutation(tx, actorUserId, table, 'deleted', filters.id);
       });
       return { deleted: true };
     }
@@ -171,7 +168,6 @@ export class LegacyService {
           ...setValues,
         );
         if (!count) throw new NotFoundException('Record not found');
-        await this.auditMutation(tx, actorUserId, table, 'updated', filters.id);
       });
       return { updated: true };
     }
@@ -191,25 +187,6 @@ export class LegacyService {
       default:
         throw new ForbiddenException('Table is not exposed');
     }
-  }
-
-  private async auditMutation(
-    tx: Prisma.TransactionClient,
-    actorUserId: string,
-    table: string,
-    operation: string,
-    recordId: unknown,
-  ): Promise<void> {
-    if (table !== 'profiles' && table !== 'guests') return;
-    const resource = table === 'profiles' ? 'profile' : 'guest';
-    await tx.auditLog.create({
-      data: {
-        userId: actorUserId,
-        action: `${resource}.${operation}`,
-        resource,
-        metadata: typeof recordId === 'string' ? { recordId } : undefined,
-      },
-    });
   }
 
   private transformUrls(data: unknown): unknown {

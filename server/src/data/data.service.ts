@@ -125,7 +125,7 @@ export class DataService {
 
   async upsertProfile(
     userId: string,
-    actorUserId: string,
+    _actorUserId: string,
     data: Record<string, unknown>,
   ) {
     const role = nullableString(data, 'role');
@@ -138,7 +138,6 @@ export class DataService {
         : nullableString(data, 'photo_url');
 
     return this.prisma.$transaction(async (tx) => {
-      const existing = await tx.profile.findUnique({ where: { id: userId } });
       const profile = await tx.profile.upsert({
         where: { id: userId },
         create: {
@@ -150,14 +149,6 @@ export class DataService {
           ...(role !== undefined ? { role } : {}),
           ...(profileImage !== undefined ? { profileImage } : {}),
           updatedAt: new Date(),
-        },
-      });
-      await tx.auditLog.create({
-        data: {
-          userId: actorUserId,
-          action: existing ? 'profile.updated' : 'profile.created',
-          resource: 'profile',
-          metadata: { profileId: userId, role: profile.role },
         },
       });
       return profileRecord(profile);
@@ -276,14 +267,6 @@ export class DataService {
             typeof data.guest_access === 'boolean'
               ? data.guest_access
               : undefined,
-        },
-      });
-      await tx.auditLog.create({
-        data: {
-          userId: actorUserId,
-          action: 'guest.created',
-          resource: 'guest',
-          metadata: { guestId: guest.id },
         },
       });
       return guestRecord(guest);

@@ -7,9 +7,10 @@ Future<void> _signOut() async {
   try {
     await BackendAuth.instance.signOut();
   } catch (error) {
-    Get.snackbar('Sign-out warning', error.toString());
+    debugPrint(error.toString());
   }
 }
+
 
 class MfaEnrollmentScreen extends StatefulWidget {
   const MfaEnrollmentScreen({super.key, required this.onComplete});
@@ -24,6 +25,7 @@ class _MfaEnrollmentScreenState extends State<MfaEnrollmentScreen> {
   final _tokenController = TextEditingController();
   String? _secret;
   String? _uri;
+  String? _loadError;
   List<String>? _recoveryCodes;
   bool _isLoading = true;
 
@@ -40,7 +42,10 @@ class _MfaEnrollmentScreenState extends State<MfaEnrollmentScreen> {
   }
 
   Future<void> _loadEnrollment() async {
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
     try {
       final response = await BackendClient.instance.request(
         'POST',
@@ -58,7 +63,10 @@ class _MfaEnrollmentScreenState extends State<MfaEnrollmentScreen> {
       });
     } catch (error) {
       if (!mounted) return;
-      setState(() => _isLoading = false);
+      setState(() {
+        _isLoading = false;
+        _loadError = error.toString();
+      });
       Get.snackbar('MFA setup failed', error.toString());
     }
   }
@@ -186,6 +194,16 @@ class _MfaEnrollmentScreenState extends State<MfaEnrollmentScreen> {
                         'Could not load the MFA setup details.',
                         textAlign: TextAlign.center,
                       ),
+                      if (_loadError != null) ...[
+                        const SizedBox(height: 8),
+                        SelectableText(
+                          _loadError!,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 12),
                       OutlinedButton(
                         onPressed: _loadEnrollment,

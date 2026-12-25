@@ -47,7 +47,7 @@ export class RpcController {
     };
   }
 
-  private async markGuest(guestId: string, actorUserId: string) {
+  private async markGuest(guestId: string, _actorUserId: string) {
     const updated = await this.prisma.$transaction(async (tx) => {
       const result = await tx.guest.updateMany({
         where: { id: guestId },
@@ -58,14 +58,6 @@ export class RpcController {
         },
       });
       if (!result.count) return false;
-      await tx.auditLog.create({
-        data: {
-          userId: actorUserId,
-          action: 'guest.arrived',
-          resource: 'guest',
-          metadata: { guestId },
-        },
-      });
       return true;
     });
     if (!updated) throw new NotFoundException('Guest not found');

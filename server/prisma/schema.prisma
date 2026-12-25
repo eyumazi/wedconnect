@@ -134,6 +134,38 @@ model AuditLog {
   @@index([userId, createdAt])
 }
 
+// Sensitive audit details are encrypted before they reach PostgreSQL. The
+// event type, severity, outcome, and configuration fingerprint are non-PII
+// routing fields; integrityHash is an HMAC over those fields and ciphertext.
+model SecurityAuditEvent {
+  sequence               BigInt   @id @default(autoincrement())
+  occurredAt             DateTime @default(now()) @db.Timestamptz(6)
+  eventType              String   @db.VarChar(80)
+  severity               String   @db.VarChar(16)
+  outcome                String   @db.VarChar(24)
+  configurationFingerprint String? @db.VarChar(64)
+  actorFingerprint       String?  @db.VarChar(64)
+  ipFingerprint          String?  @db.VarChar(64)
+  nonce                  String   @db.VarChar(32)
+  authTag                String   @db.VarChar(32)
+  ciphertext             String   @db.Text
+  previousHash           String   @db.VarChar(64)
+  integrityHash          String   @unique @db.VarChar(64)
+
+  @@index([eventType, occurredAt])
+  @@index([eventType, occurredAt, actorFingerprint])
+  @@index([eventType, occurredAt, ipFingerprint])
+  @@index([occurredAt])
+}
+
+model SecurityAuditCheckpoint {
+  id             Int      @id @default(autoincrement())
+  throughSequence BigInt  @unique
+  throughHash    String   @db.VarChar(64)
+  createdAt      DateTime @default(now()) @db.Timestamptz(6)
+  signature      String   @db.VarChar(64)
+}
+
 model Profile {
   id           String    @id @db.Text
   role         String?   @db.Text

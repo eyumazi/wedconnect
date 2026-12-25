@@ -73,7 +73,7 @@ cd wedconnect
 flutter pub get
 
 # Run the app
-flutter run
+flutter run --dart-define-from-file=.appcheck-debug.local.json
 
 ## 📂 Project Structure
 

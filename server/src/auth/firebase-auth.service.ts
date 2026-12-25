@@ -136,16 +136,6 @@ export class FirebaseAuthService {
           },
         });
 
-        await this.prisma.auditLog.create({
-          data: {
-            userId: user.id,
-            action: profile.length
-              ? 'firebase.user.linked_existing_profile'
-              : 'firebase.user.created',
-            resource: 'profile',
-            metadata: { uid },
-          },
-        });
       }
     }
 
