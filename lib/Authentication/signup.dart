@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:wedconnect/Authentication/EmailVerification.dart';
 import 'package:wedconnect/Authentication/Wrapper.dart';
 import 'package:wedconnect/services/backend_client.dart';
 
@@ -47,18 +48,17 @@ class _SignupState extends State<Signup> {
       final credential = await FirebaseAuth.instance
           .createUserWithEmailAndPassword(email: email, password: password);
       await credential.user?.sendEmailVerification();
-      await BackendAuth.instance.restoreSession();
 
       Get.snackbar(
         'Welcome to WedConnect!',
-        'Your account has been created successfully',
+        'Verify your email to continue to two-factor setup.',
         snackPosition: SnackPosition.BOTTOM,
         backgroundColor: Color(0xFFC19AC7).withValues(alpha: 0.9),
         colorText: Colors.white,
         duration: Duration(seconds: 3),
       );
 
-      Get.offAll(() => const Wrapper());
+      Get.offAll(() => const EmailVerification());
     } on FirebaseAuthException catch (e) {
       String errorMessage;
       switch (e.code) {
@@ -132,6 +132,7 @@ class _SignupState extends State<Signup> {
       );
 
       await FirebaseAuth.instance.signInWithCredential(credential);
+      await BackendAuth.instance.restoreSession();
 
       Get.offAll(() => const Wrapper());
     } catch (e) {

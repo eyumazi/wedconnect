@@ -164,6 +164,10 @@ class BackendAuth {
       return status;
     }
 
+    // Verification links update the user record before the cached ID token.
+    // Refresh it so the server receives email_verified=true.
+    await firebaseUser.getIdToken(true);
+
     final response = await BackendClient.instance.request(
       'GET',
       '/auth/mfa/status',
