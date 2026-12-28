@@ -136,4 +136,21 @@ describe('LoginService', () => {
     expect(error.getStatus()).toBe(423);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it('returns a distinct safe code when the Firebase web API key is missing', async () => {
+    delete process.env.FIREBASE_WEB_API_KEY;
+
+    const error = await service.login('person@example.com', 'password').then(
+      () => {
+        throw new Error('Expected missing Firebase configuration to fail');
+      },
+      (caught: unknown) => caught as HttpException,
+    );
+
+    expect(error.getStatus()).toBe(503);
+    expect(error.getResponse()).toMatchObject({
+      code: 'FIREBASE_WEB_API_KEY_MISSING',
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 });

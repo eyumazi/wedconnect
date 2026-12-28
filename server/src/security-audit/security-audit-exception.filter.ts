@@ -46,6 +46,14 @@ export class SecurityAuditExceptionFilter implements ExceptionFilter {
       exception instanceof HttpException
         ? exception.getResponse()
         : { message: 'Internal server error' };
+    const failureCode =
+      typeof message === 'object' &&
+      message !== null &&
+      'code' in message &&
+      typeof message.code === 'string' &&
+      /^[A-Z0-9_]{1,80}$/.test(message.code)
+        ? message.code
+        : undefined;
     const requestId = this.requestId(request);
 
     await this.audit.record({
@@ -65,6 +73,7 @@ export class SecurityAuditExceptionFilter implements ExceptionFilter {
       details: {
         statusCode,
         exceptionType: exception instanceof Error ? exception.name : 'unknown',
+        ...(failureCode ? { failureCode } : {}),
       },
     });
 

@@ -2,7 +2,6 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
-  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
@@ -74,7 +73,8 @@ export class LoginService {
 
     const apiKey = process.env.FIREBASE_WEB_API_KEY?.trim();
     if (!apiKey) {
-      throw new ServiceUnavailableException(
+      this.unavailable(
+        'FIREBASE_WEB_API_KEY_MISSING',
         'Firebase password sign-in is not configured on the API',
       );
     }
@@ -91,7 +91,8 @@ export class LoginService {
         },
       );
     } catch {
-      throw new ServiceUnavailableException(
+      this.unavailable(
+        'FIREBASE_IDENTITY_TOOLKIT_UNREACHABLE',
         'Firebase authentication is temporarily unavailable',
       );
     }
@@ -103,7 +104,8 @@ export class LoginService {
     try {
       payload = (await response.json()) as typeof payload;
     } catch {
-      throw new ServiceUnavailableException(
+      this.unavailable(
+        'FIREBASE_IDENTITY_TOOLKIT_INVALID_RESPONSE',
         'Firebase authentication returned an invalid response',
       );
     }
@@ -138,7 +140,8 @@ export class LoginService {
     }
 
     if (!payload.localId) {
-      throw new ServiceUnavailableException(
+      this.unavailable(
+        'FIREBASE_IDENTITY_TOOLKIT_MISSING_UID',
         'Firebase authentication returned no user identifier',
       );
     }
@@ -152,6 +155,10 @@ export class LoginService {
     return {
       customToken: await this.firebaseAuth.createCustomToken(payload.localId),
     };
+  }
+
+  private unavailable(code: string, message: string): never {
+    throw new HttpException({ code, message }, HttpStatus.SERVICE_UNAVAILABLE);
   }
 
   private throwLocked(lockedUntil: Date, now: Date): never {

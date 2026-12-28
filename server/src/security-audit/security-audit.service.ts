@@ -199,6 +199,9 @@ export class SecurityAuditService {
         ...(typeof input.details?.exceptionType === 'string'
           ? { exceptionType: input.details.exceptionType }
           : {}),
+        ...(typeof input.details?.failureCode === 'string'
+          ? { failureCode: input.details.failureCode }
+          : {}),
         integrityHash: result.integrityHash,
       };
       if (severity === 'error' || severity === 'critical') {

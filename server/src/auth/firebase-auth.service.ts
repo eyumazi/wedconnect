@@ -40,9 +40,10 @@ export class FirebaseAuthService {
 
   async verifyAndSync(idToken: string): Promise<FirebaseTokenPayload> {
     if (!getApps().length) {
-      throw new ServiceUnavailableException(
-        'Firebase Admin SDK credentials are not configured',
-      );
+      throw new ServiceUnavailableException({
+        code: 'FIREBASE_ADMIN_NOT_CONFIGURED',
+        message: 'Firebase Admin SDK credentials are not configured',
+      });
     }
 
     let decoded: DecodedIdToken;
@@ -202,9 +203,10 @@ export class FirebaseAuthService {
     disabled: boolean;
   } | null> {
     if (!getApps().length) {
-      throw new ServiceUnavailableException(
-        'Firebase Admin SDK credentials are not configured',
-      );
+      throw new ServiceUnavailableException({
+        code: 'FIREBASE_ADMIN_NOT_CONFIGURED',
+        message: 'Firebase Admin SDK credentials are not configured',
+      });
     }
     try {
       const user = await getAuth().getUserByEmail(email);
@@ -221,24 +223,27 @@ export class FirebaseAuthService {
       ) {
         return null;
       }
-      throw new ServiceUnavailableException(
-        'Could not check the Firebase account',
-      );
+      throw new ServiceUnavailableException({
+        code: 'FIREBASE_ADMIN_USER_LOOKUP_FAILED',
+        message: 'Could not check the Firebase account',
+      });
     }
   }
 
   async createCustomToken(uid: string): Promise<string> {
     if (!getApps().length) {
-      throw new ServiceUnavailableException(
-        'Firebase Admin SDK credentials are not configured',
-      );
+      throw new ServiceUnavailableException({
+        code: 'FIREBASE_ADMIN_NOT_CONFIGURED',
+        message: 'Firebase Admin SDK credentials are not configured',
+      });
     }
     try {
       return await getAuth().createCustomToken(uid);
     } catch {
-      throw new ServiceUnavailableException(
-        'Could not create a Firebase sign-in token',
-      );
+      throw new ServiceUnavailableException({
+        code: 'FIREBASE_CUSTOM_TOKEN_CREATION_FAILED',
+        message: 'Could not create a Firebase sign-in token',
+      });
     }
   }
 }
