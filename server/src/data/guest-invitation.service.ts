@@ -126,7 +126,8 @@ export class GuestInvitationService {
   private storageKey(raw: string | null | undefined): string | null {
     if (!raw) return null;
     try {
-      const parsed = new URL(raw);
+      // DB rows can contain absolute URLs or legacy root-relative URLs.
+      const parsed = new URL(raw, 'https://wedconnect.invalid');
       const path = parsed.pathname;
       for (const marker of ['/storage/download/', '/storage/presigned-download/']) {
         const index = path.indexOf(marker);
@@ -134,7 +135,11 @@ export class GuestInvitationService {
       }
       return decodeURIComponent(path.replace(/^\/+/, ''));
     } catch {
-      return raw.replace(/^\/+/, '');
+      try {
+        return decodeURIComponent(raw.replace(/^\/+/, ''));
+      } catch {
+        return raw.replace(/^\/+/, '');
+      }
     }
   }
 

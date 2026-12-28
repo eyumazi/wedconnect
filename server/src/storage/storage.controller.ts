@@ -89,14 +89,15 @@ export class StorageController {
    * GET endpoint: generates a short-lived presigned GET URL and issues
    * a 302 redirect directly to Backblaze B2.
    *
-   * Accessible to guests and hosts (no JwtAuthGuard) so guests without
-   * a Firebase ID token can view wedding covers, avatars, wishes, and memories.
+   * Host access requires Firebase JWT. Guests use the invitation-scoped
+   * guest-invitations/storage endpoint instead of this route.
    *
    * Accepts both path forms so existing DB rows with either format work:
    *   - /storage/download/<key>           ← new canonical form
    *   - /storage/presigned-download/<key> ← legacy form stored in older DB rows
    */
   @Get(['download/*key', 'presigned-download/*key'])
+  @UseGuards(JwtAuthGuard, PerUserRateLimitGuard)
   async download(
     @Param('key') rawKey: string | string[],
     @Res() res: import('express').Response,
