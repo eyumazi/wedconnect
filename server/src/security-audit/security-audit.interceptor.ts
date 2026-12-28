@@ -25,39 +25,45 @@ export class SecurityAuditInterceptor implements NestInterceptor {
       statusCode?: number;
     }>();
     const route = request.route?.path;
-    const resource = `${request.baseUrl ?? ''}${typeof route === 'string' ? route : request.path}`.slice(
-      0,
-      240,
-    );
+    const resource =
+      `${request.baseUrl ?? ''}${typeof route === 'string' ? route : request.path}`.slice(
+        0,
+        240,
+      );
     const method = request.method.toUpperCase();
     const requestId = this.requestId(request);
     const username = this.username(request);
     const isAuthenticated = Boolean(request.user);
-    const isAdmin = request.user?.roles.some((role) => /admin/i.test(role)) ?? false;
+    const isAdmin =
+      request.user?.roles.some((role) => /admin/i.test(role)) ?? false;
     const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
     const isSensitiveRead =
       method === 'GET' &&
       (/^\/api\/(auth|storage|data|rpc)(\/|$)/.test(request.originalUrl) ||
         resource.startsWith('/auth/'));
     const isAuthAccepted = resource.endsWith('/auth/me');
+    const isPasswordLogin = resource.endsWith('/auth/login');
     const logoutScope = resource.endsWith('/auth/logout-all')
       ? 'all'
       : resource.endsWith('/auth/mfa/logout')
         ? 'current'
         : undefined;
-    const eventType = logoutScope === 'all'
-      ? 'session.logout_all'
-      : logoutScope
-        ? 'session.logout'
-        : isAdmin && (isMutation || isSensitiveRead)
-          ? 'administrative.action'
-          : isAuthAccepted
-            ? 'authentication.success'
-            : isMutation
-              ? 'data.change'
-              : isSensitiveRead
-                ? 'sensitive.access'
-                : 'api.access';
+    const eventType =
+      logoutScope === 'all'
+        ? 'session.logout_all'
+        : logoutScope
+          ? 'session.logout'
+          : isAdmin && (isMutation || isSensitiveRead)
+            ? 'administrative.action'
+            : isAuthAccepted
+              ? 'authentication.success'
+              : isPasswordLogin
+                ? 'authentication.success'
+                : isMutation
+                  ? 'data.change'
+                  : isSensitiveRead
+                    ? 'sensitive.access'
+                    : 'api.access';
 
     return next.handle().pipe(
       concatMap(async (result) => {
@@ -66,9 +72,10 @@ export class SecurityAuditInterceptor implements NestInterceptor {
           action: `${method} ${resource}`,
           resource,
           outcome: 'success',
-          severity: eventType === 'administrative.action' && isMutation
-            ? 'warning'
-            : 'info',
+          severity:
+            eventType === 'administrative.action' && isMutation
+              ? 'warning'
+              : 'info',
           actorUserId: request.user?.databaseUserId,
           username,
           ipAddress: request.ip ?? request.socket.remoteAddress,
@@ -76,7 +83,9 @@ export class SecurityAuditInterceptor implements NestInterceptor {
           requestId,
           details: {
             statusCode: response.statusCode ?? 200,
-            authorizationDecision: isAuthenticated ? 'allowed' : 'not_applicable',
+            authorizationDecision: isAuthenticated
+              ? 'allowed'
+              : 'not_applicable',
             ...(logoutScope ? { logoutScope } : {}),
           },
         });

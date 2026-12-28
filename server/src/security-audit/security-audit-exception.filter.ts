@@ -25,20 +25,23 @@ export class SecurityAuditExceptionFilter implements ExceptionFilter {
         ? exception.getStatus()
         : HttpStatus.INTERNAL_SERVER_ERROR;
     const route = request.route?.path;
-    const resource = `${request.baseUrl ?? ''}${typeof route === 'string' ? route : request.path}`.slice(
-      0,
-      240,
-    );
+    const resource =
+      `${request.baseUrl ?? ''}${typeof route === 'string' ? route : request.path}`.slice(
+        0,
+        240,
+      );
     const eventType =
       statusCode === HttpStatus.UNAUTHORIZED
         ? 'authentication.failure'
         : statusCode === HttpStatus.FORBIDDEN
           ? 'authorization.denied'
-          : statusCode === HttpStatus.TOO_MANY_REQUESTS
-            ? 'security.rate_limit'
-            : statusCode >= 500
-              ? 'system.failure'
-              : 'api.request.failure';
+          : statusCode === HttpStatus.LOCKED
+            ? 'security.account_lockout'
+            : statusCode === HttpStatus.TOO_MANY_REQUESTS
+              ? 'security.rate_limit'
+              : statusCode >= 500
+                ? 'system.failure'
+                : 'api.request.failure';
     const message =
       exception instanceof HttpException
         ? exception.getResponse()
@@ -49,7 +52,10 @@ export class SecurityAuditExceptionFilter implements ExceptionFilter {
       eventType,
       action: `${request.method.toUpperCase()} ${resource}`,
       resource,
-      outcome: statusCode === HttpStatus.FORBIDDEN ? 'denied' : 'failure',
+      outcome:
+        statusCode === HttpStatus.FORBIDDEN || statusCode === HttpStatus.LOCKED
+          ? 'denied'
+          : 'failure',
       severity: statusCode >= 500 ? 'error' : 'warning',
       actorUserId: request.user?.databaseUserId,
       username: this.username(request),

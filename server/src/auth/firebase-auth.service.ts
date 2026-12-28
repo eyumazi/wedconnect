@@ -135,7 +135,6 @@ export class FirebaseAuthService {
             },
           },
         });
-
       }
     }
 
@@ -193,6 +192,52 @@ export class FirebaseAuthService {
     } catch {
       throw new ServiceUnavailableException(
         'Could not revoke Firebase refresh tokens',
+      );
+    }
+  }
+
+  async findUserByEmail(email: string): Promise<{
+    uid: string;
+    emailVerified: boolean;
+    disabled: boolean;
+  } | null> {
+    if (!getApps().length) {
+      throw new ServiceUnavailableException(
+        'Firebase Admin SDK credentials are not configured',
+      );
+    }
+    try {
+      const user = await getAuth().getUserByEmail(email);
+      return {
+        uid: user.uid,
+        emailVerified: user.emailVerified,
+        disabled: user.disabled,
+      };
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        'code' in error &&
+        error.code === 'auth/user-not-found'
+      ) {
+        return null;
+      }
+      throw new ServiceUnavailableException(
+        'Could not check the Firebase account',
+      );
+    }
+  }
+
+  async createCustomToken(uid: string): Promise<string> {
+    if (!getApps().length) {
+      throw new ServiceUnavailableException(
+        'Firebase Admin SDK credentials are not configured',
+      );
+    }
+    try {
+      return await getAuth().createCustomToken(uid);
+    } catch {
+      throw new ServiceUnavailableException(
+        'Could not create a Firebase sign-in token',
       );
     }
   }

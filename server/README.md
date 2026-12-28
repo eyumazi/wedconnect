@@ -18,7 +18,7 @@ This is the NestJS replacement backend for the Flutter application.
 4. Apply migrations after reviewing the schema: `npx prisma migrate dev --name initial`.
 5. Start the API with `npm run start:dev`.
 
-The API is served under `/api`. Never put `DATABASE_URL`, JWT secrets, or R2 secret keys in the Flutter app.
+The API is served under `/api`. Never put `DATABASE_URL`, JWT secrets, or R2 secret keys in the Flutter app. Set `FIREBASE_WEB_API_KEY` in the local server environment and Render; it is the Firebase client API key already used by the app and is needed by the server to exchange email/password credentials with Firebase Authentication.
 
 ## Render deployment
 
@@ -159,13 +159,17 @@ ready. Neither command creates sample data.
 ## Security boundary
 
 Firebase Authentication remains the identity provider and owns password hashing
-and Firebase ID-token refresh. Registration checks a 12-128-character mixed-class
+and Firebase ID-token refresh. Email/password login goes through
+`POST /api/auth/login`, which requires App Check, exchanges credentials with
+Firebase, and locks a known account for five minutes after five consecutive
+credential failures. The server returns a Firebase custom token on success;
+the Flutter app then follows its normal email-verification, TOTP, and available
+biometric gates. Registration checks a 12-128-character mixed-class
 password against Have I Been Pwned using its k-anonymity range API; Firebase
 Console password policy and App Check enforcement are also required because
-Firebase credentials are created directly by the Flutter SDK. This password
-preflight can be bypassed by clients calling Firebase directly; enforcing the
-HIBP check for all account creation would require disabling direct client
-sign-up and routing registration through a trusted server flow. Nest verifies
+account creation is still sent directly by the Flutter SDK. This registration
+password preflight can be bypassed by clients calling Firebase directly; enforcing the
+HIBP check for all account creation would require routing registration through a trusted server flow. Nest verifies
 email status and revoked Firebase tokens, requires a TOTP-confirmed session for
 protected routes, stores TOTP secrets encrypted at rest, and supports one-time
 hashed recovery codes. MFA sessions expire after 30 minutes idle or 12 hours

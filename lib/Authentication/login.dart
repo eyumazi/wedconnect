@@ -60,9 +60,17 @@ class _LoginState extends State<Login> {
       if (e.code == 'account-locked') {
         _startLockoutCountdown(e.retryAfterSeconds ?? 300);
       } else {
-        final errorMessage = e.code == 'invalid-credentials'
-            ? 'Incorrect email or password'
-            : 'Sign-in is temporarily unavailable. Please try again.';
+        final errorMessage = switch (e.code) {
+          'invalid-credentials' => 'Incorrect email or password',
+          'api-unreachable' =>
+            'Cannot reach the local API. Start the Nest server and check its database connection.',
+          'api-timeout' => 'The login service timed out. Please try again.',
+          'app-check-unavailable' =>
+            'App Check could not verify this app. Check the debug token and try again.',
+          _ when e.httpStatus != null =>
+            'Login service returned HTTP ${e.httpStatus}. Check the API logs.',
+          _ => 'Sign-in is temporarily unavailable. Please try again.',
+        };
         _showLoginError(errorMessage);
       }
     } on FirebaseAuthException catch (e) {
@@ -80,10 +88,10 @@ class _LoginState extends State<Login> {
 
       _showLoginError(errorMessage);
     } catch (e) {
-      debugPrint('Unexpected error during login: $e');
+      debugPrint('Unexpected login error: ${e.runtimeType}');
       Get.snackbar(
-        'Error',
-        'An unexpected error occurred: ${e.toString()}',
+        'Login unavailable',
+        'Could not complete sign-in. Please try again.',
         snackPosition: SnackPosition.BOTTOM,
         backgroundColor: Color(0xFFFE96AF),
         colorText: Colors.white,

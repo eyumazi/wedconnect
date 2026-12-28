@@ -13,6 +13,7 @@ import { PerUserRateLimitGuard } from './guards/per-user-rate-limit.guard';
 import { PublicRateLimitGuard } from './guards/public-rate-limit.guard';
 import { MfaController } from './mfa.controller';
 import { MfaService } from './mfa.service';
+import { LoginService } from './login.service';
 
 @Module({
   imports: [ConfigModule],
@@ -26,6 +27,7 @@ import { MfaService } from './mfa.service';
     FirebaseAuthGuard,
     JwtAuthGuard,
     MfaService,
+    LoginService,
     PerUserRateLimitGuard,
     PublicRateLimitGuard,
   ],

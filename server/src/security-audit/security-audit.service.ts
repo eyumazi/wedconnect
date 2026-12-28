@@ -5,7 +5,11 @@ import {
   hkdfSync,
   randomBytes,
 } from 'node:crypto';
-import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma.service';
 
@@ -15,6 +19,7 @@ const ADVISORY_LOCK_ID = 15027;
 const CONFIG_KEYS = [
   'NODE_ENV',
   'FIREBASE_PROJECT_ID',
+  'FIREBASE_WEB_API_KEY',
   'DATABASE_URL',
   'DIRECT_URL',
   'FIREBASE_CLIENT_EMAIL',
@@ -188,6 +193,12 @@ export class SecurityAuditService {
         outcome: input.outcome,
         at: occurredAt.toISOString(),
         requestId: input.requestId,
+        ...(typeof input.details?.statusCode === 'number'
+          ? { statusCode: input.details.statusCode }
+          : {}),
+        ...(typeof input.details?.exceptionType === 'string'
+          ? { exceptionType: input.details.exceptionType }
+          : {}),
         integrityHash: result.integrityHash,
       };
       if (severity === 'error' || severity === 'critical') {
@@ -211,13 +222,19 @@ export class SecurityAuditService {
               ? String(error.code)
               : undefined,
           databaseCode:
-            error instanceof Error && 'meta' in error &&
-            typeof error.meta === 'object' && error.meta && 'code' in error.meta
+            error instanceof Error &&
+            'meta' in error &&
+            typeof error.meta === 'object' &&
+            error.meta &&
+            'code' in error.meta
               ? String(error.meta.code)
               : undefined,
           databaseMessage:
-            error instanceof Error && 'meta' in error &&
-            typeof error.meta === 'object' && error.meta && 'message' in error.meta
+            error instanceof Error &&
+            'meta' in error &&
+            typeof error.meta === 'object' &&
+            error.meta &&
+            'message' in error.meta
               ? String(error.meta.message).slice(0, 180)
               : undefined,
         }),
@@ -347,7 +364,9 @@ export class SecurityAuditService {
   }
 
   configurationFingerprint(): string {
-    const values = CONFIG_KEYS.map((name) => `${name}=${process.env[name] ?? ''}`)
+    const values = CONFIG_KEYS.map(
+      (name) => `${name}=${process.env[name] ?? ''}`,
+    )
       .sort()
       .join('\n');
     return createHmac('sha256', this.integrityKey).update(values).digest('hex');
@@ -408,6 +427,7 @@ export class SecurityAuditService {
   ): Promise<void> {
     let alert =
       input.severity === 'critical' ||
+      input.eventType === 'security.account_lockout' ||
       input.eventType === 'system.failure' ||
       input.eventType === 'security.configuration_changed' ||
       input.eventType === 'administrative.action';
@@ -448,7 +468,10 @@ export class SecurityAuditService {
           ...(ipFingerprint ? { ipFingerprint } : {}),
         },
       });
-      alert = Boolean(actorFingerprint || ipFingerprint) && count >= 20 && count % 20 === 0;
+      alert =
+        Boolean(actorFingerprint || ipFingerprint) &&
+        count >= 20 &&
+        count % 20 === 0;
     }
     if (!alert) return;
 
