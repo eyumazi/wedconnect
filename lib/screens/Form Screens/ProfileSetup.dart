@@ -4,8 +4,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart' show GoogleFonts;
 import 'package:image_picker/image_picker.dart';
+import 'package:wedconnect/Authentication/biometric_session_gate.dart';
 import 'package:wedconnect/Reusable%20components/Button2.dart';
-import 'package:wedconnect/Util.dart';
 import 'package:wedconnect/screens/Form%20Screens/weddingInfo.dart';
 import 'package:wedconnect/services/backend_client.dart';
 
@@ -17,6 +17,7 @@ class ProfileSetupScreen extends StatefulWidget {
 }
 
 class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
+  final ImagePicker _imagePicker = ImagePicker();
   Uint8List? _image;
   String _role = 'groom';
 
@@ -24,10 +25,37 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   final uid = FirebaseAuth.instance.currentUser!.uid;
   bool _isUploading = false;
 
+  @override
+  void initState() {
+    super.initState();
+    _restoreLostPickerData();
+  }
+
+  Future<void> _restoreLostPickerData() async {
+    try {
+      final response = await _imagePicker.retrieveLostData();
+      final files = response.files;
+      if (files == null || files.isEmpty) return;
+      final bytes = await files.first.readAsBytes();
+      if (mounted && bytes.isNotEmpty) setState(() => _image = bytes);
+    } catch (_) {
+      // The user can still select the photo again if Android has no saved result.
+    }
+  }
+
   Future<void> selectImage() async {
-    final img = await pickImage(ImageSource.gallery);
-    if (img != null) {
-      setState(() => _image = img);
+    try {
+      final file = await BiometricSessionGate.runWithTrustedExternalActivity(
+        () => _imagePicker.pickImage(source: ImageSource.gallery),
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (mounted && bytes.isNotEmpty) setState(() => _image = bytes);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not select that photo: $error')),
+      );
     }
   }
 

@@ -9,6 +9,22 @@ import 'package:wedconnect/Authentication/mfa_screens.dart';
 import 'package:wedconnect/services/backend_client.dart';
 
 class BiometricSessionGate extends StatefulWidget {
+  static int _trustedExternalActivityDepth = 0;
+
+  /// Runs a system picker without treating its temporary foreground handoff as
+  /// the user leaving WedConnect. Android may pause the activity while the
+  /// picker is open; a real background after the picker still locks normally.
+  static Future<T> runWithTrustedExternalActivity<T>(
+    Future<T> Function() action,
+  ) async {
+    _trustedExternalActivityDepth++;
+    try {
+      return await action();
+    } finally {
+      _trustedExternalActivityDepth--;
+    }
+  }
+
   const BiometricSessionGate({
     super.key,
     required this.child,
@@ -55,6 +71,7 @@ class _BiometricSessionGateState extends State<BiometricSessionGate>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!_isMobile) return;
+    if (BiometricSessionGate._trustedExternalActivityDepth > 0) return;
 
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
