@@ -1,0 +1,471 @@
+openapi: 3.0.3
+info:
+  title: WedConnect API
+  version: 1.0.0
+  description: |
+    API reference for the NestJS backend. Routes are prefixed with `/api`.
+    Authenticated routes require a Firebase ID token and Firebase App Check.
+    Guest routes require Firebase App Check and the invitation token header.
+servers:
+  - url: https://wedconnect.onrender.com/api
+    description: Render production API
+  - url: http://localhost:3000/api
+    description: Local API
+tags:
+  - name: Health
+  - name: Authentication
+  - name: MFA
+  - name: Data
+  - name: Guest invitations
+  - name: Storage
+  - name: RPC
+  - name: Legacy data
+paths:
+  /:
+    get:
+      tags: [Health]
+      summary: Get API greeting
+      responses: { '200': { description: Service greeting } }
+  /health:
+    get:
+      tags: [Health]
+      summary: Check API health
+      responses:
+        '200': { description: API is running }
+  /auth/login:
+    post:
+      tags: [Authentication]
+      summary: Sign in with email and password
+      security: [{ AppCheck: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, format: password }
+      responses:
+        '200':
+          description: Firebase custom token; exchange it with Firebase Auth, then check MFA status
+          content:
+            application/json:
+              schema: { type: object, properties: { customToken: { type: string } } }
+        '423': { description: Account temporarily locked }
+        '401': { description: Invalid credentials }
+  /auth/me:
+    get:
+      tags: [Authentication]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      responses: { '200': { description: Current user }, '401': { description: Unauthorized } }
+  /auth/logout-all:
+    post:
+      tags: [Authentication]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      responses: { '200': { description: Revoked all sessions } }
+  /auth/password-policy/check:
+    post:
+      tags: [Authentication]
+      security: [{ AppCheck: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [password], properties: { password: { type: string } } }
+      responses: { '200': { description: Password policy result } }
+  /auth/mfa/status:
+    get:
+      tags: [MFA]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      responses:
+        '200':
+          description: MFA enrollment and session state
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [enrollment_required, verification_required, verified] }
+  /auth/mfa/enroll:
+    post:
+      tags: [MFA]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      responses: { '200': { description: TOTP secret and provisioning URI } }
+  /auth/mfa/confirm:
+    post:
+      tags: [MFA]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      requestBody: { $ref: '#/components/requestBodies/MfaToken' }
+      responses: { '200': { description: MFA enabled and recovery codes returned } }
+  /auth/mfa/verify:
+    post:
+      tags: [MFA]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      requestBody: { $ref: '#/components/requestBodies/MfaToken' }
+      responses: { '200': { description: MFA session started } }
+  /auth/mfa/logout:
+    post:
+      tags: [MFA]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      responses: { '200': { description: Current MFA session ended } }
+  /profiles:
+    get:
+      tags: [Data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      responses: { '200': { description: Current profile } }
+    post:
+      tags: [Data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      requestBody: { $ref: '#/components/requestBodies/Data' }
+      responses: { '200': { description: Profile upserted } }
+  /weddings:
+    get:
+      tags: [Data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      responses: { '200': { description: Current user weddings } }
+    post:
+      tags: [Data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      requestBody: { $ref: '#/components/requestBodies/Data' }
+      responses: { '201': { description: Wedding created } }
+  /weddings/{id}:
+    patch:
+      tags: [Data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody: { $ref: '#/components/requestBodies/Data' }
+      responses: { '200': { description: Wedding updated } }
+  /guests:
+    get:
+      tags: [Data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      responses: { '200': { description: Guests owned by the current host } }
+    post:
+      tags: [Data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      requestBody: { $ref: '#/components/requestBodies/Data' }
+      responses: { '201': { description: Guest created } }
+  /guests/{id}:
+    patch:
+      tags: [Data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody: { $ref: '#/components/requestBodies/Data' }
+      responses: { '200': { description: Guest updated } }
+    delete:
+      tags: [Data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses: { '200': { description: Guest deleted } }
+  /guests/{id}/invitation:
+    post:
+      tags: [Data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses: { '201': { description: New invitation token issued; previous token replaced } }
+  /memories:
+    get:
+      tags: [Data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      parameters:
+        - in: query
+          name: guestId
+          required: true
+          schema: { type: string }
+      responses: { '200': { description: Guest memories } }
+    post:
+      tags: [Data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      requestBody: { $ref: '#/components/requestBodies/Data' }
+      responses: { '201': { description: Memory created } }
+  /memories/host:
+    get:
+      tags: [Data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      responses: { '200': { description: Memories for the current host’s guests } }
+  /memories/{id}:
+    delete:
+      tags: [Data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses: { '200': { description: Memory deleted } }
+  /sign-board-wishes:
+    get:
+      tags: [Data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      parameters:
+        - in: query
+          name: guestId
+          required: true
+          schema: { type: string }
+      responses: { '200': { description: Guest wishes } }
+    post:
+      tags: [Data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      requestBody: { $ref: '#/components/requestBodies/Data' }
+      responses: { '201': { description: Wish created } }
+  /sign-board-wishes/host:
+    get:
+      tags: [Data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      responses: { '200': { description: Wishes for the current host’s guests } }
+  /sign-board-wishes/{id}:
+    patch:
+      tags: [Data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody: { $ref: '#/components/requestBodies/Data' }
+      responses: { '200': { description: Wish updated } }
+    delete:
+      tags: [Data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses: { '200': { description: Wish deleted } }
+  /guest-invitations/scan:
+    post:
+      tags: [Guest invitations]
+      security: [{ AppCheck: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [token], properties: { token: { type: string, minLength: 43, maxLength: 43 } } }
+      responses: { '200': { description: Guest and wedding details; marks invitation arrived } }
+  /guest-invitations/me:
+    get:
+      tags: [Guest invitations]
+      security: [{ AppCheck: [], GuestInvitation: [] }]
+      responses: { '200': { description: Current invited guest details } }
+  /guest-invitations/memories:
+    get:
+      tags: [Guest invitations]
+      security: [{ AppCheck: [], GuestInvitation: [] }]
+      responses: { '200': { description: Memories for this invitation’s wedding } }
+    post:
+      tags: [Guest invitations]
+      security: [{ AppCheck: [], GuestInvitation: [] }]
+      requestBody: { $ref: '#/components/requestBodies/GuestData' }
+      responses: { '201': { description: Memory created for the invited guest } }
+  /guest-invitations/memories/{id}:
+    patch:
+      tags: [Guest invitations]
+      security: [{ AppCheck: [], GuestInvitation: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody: { $ref: '#/components/requestBodies/GuestData' }
+      responses: { '200': { description: Own memory updated } }
+    delete:
+      tags: [Guest invitations]
+      security: [{ AppCheck: [], GuestInvitation: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses: { '200': { description: Own memory deleted } }
+  /guest-invitations/sign-board-wishes:
+    get:
+      tags: [Guest invitations]
+      security: [{ AppCheck: [], GuestInvitation: [] }]
+      responses: { '200': { description: Wishes for this invitation’s wedding } }
+    post:
+      tags: [Guest invitations]
+      security: [{ AppCheck: [], GuestInvitation: [] }]
+      requestBody: { $ref: '#/components/requestBodies/GuestData' }
+      responses: { '201': { description: Wish created for the invited guest } }
+  /guest-invitations/sign-board-wishes/{id}:
+    patch:
+      tags: [Guest invitations]
+      security: [{ AppCheck: [], GuestInvitation: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody: { $ref: '#/components/requestBodies/GuestData' }
+      responses: { '200': { description: Own wish updated } }
+    delete:
+      tags: [Guest invitations]
+      security: [{ AppCheck: [], GuestInvitation: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses: { '200': { description: Own wish deleted } }
+  /guest-invitations/storage-upload:
+    post:
+      tags: [Guest invitations]
+      security: [{ AppCheck: [], GuestInvitation: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, contentType]
+              properties:
+                key: { type: string }
+                contentType: { type: string, example: image/jpeg }
+      responses: { '200': { description: Guest-scoped presigned upload URL } }
+  /guest-invitations/storage/{key}:
+    get:
+      tags: [Guest invitations]
+      security: [{ AppCheck: [], GuestInvitation: [] }]
+      parameters: [{ $ref: '#/components/parameters/StorageKey' }]
+      responses: { '302': { description: Redirect to a short-lived B2 download URL } }
+    delete:
+      tags: [Guest invitations]
+      security: [{ AppCheck: [], GuestInvitation: [] }]
+      parameters: [{ $ref: '#/components/parameters/StorageKey' }]
+      responses: { '200': { description: Guest-owned object deleted } }
+  /storage/upload/{folder}:
+    post:
+      tags: [Storage]
+      parameters:
+        - in: path
+          name: folder
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: { type: object, required: [file], properties: { file: { type: string, format: binary } } }
+      responses: { '201': { description: Uploaded file key and URL } }
+  /storage/presigned-upload:
+    post:
+      tags: [Storage]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, contentType]
+              properties:
+                key: { type: string }
+                contentType: { type: string }
+      responses: { '201': { description: Presigned B2 upload URL } }
+  /storage/download/{key}:
+    get:
+      tags: [Storage]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      parameters: [{ $ref: '#/components/parameters/StorageKey' }]
+      responses: { '302': { description: Redirect to a short-lived B2 download URL } }
+  /storage/presigned-download/{key}:
+    get:
+      tags: [Storage]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      parameters: [{ $ref: '#/components/parameters/StorageKey' }]
+      responses: { '302': { description: Legacy download redirect } }
+  /storage/presigned-download-url/{key}:
+    post:
+      tags: [Storage]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      parameters: [{ $ref: '#/components/parameters/StorageKey' }]
+      responses: { '201': { description: Presigned B2 download URL } }
+  /storage/{key}:
+    delete:
+      tags: [Storage]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      parameters: [{ $ref: '#/components/parameters/StorageKey' }]
+      responses: { '200': { description: Object deleted } }
+  /rpc/mark_guest_arrived_by_id:
+    post:
+      tags: [RPC]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [guest_id_param], properties: { guest_id_param: { type: string } } }
+      responses: { '201': { description: Guest marked arrived } }
+  /rpc/mark_guest_arrived:
+    post:
+      tags: [RPC]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [qr_data_param], properties: { qr_data_param: { type: string } } }
+      responses: { '201': { description: Guest marked arrived } }
+  /data/{table}:
+    get:
+      tags: [Legacy data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      parameters:
+        - in: path
+          name: table
+          required: true
+          schema: { type: string, description: Allowlisted table name }
+        - in: query
+          name: filter[column]
+          schema: { type: string }
+        - in: query
+          name: order
+          schema: { type: string }
+        - in: query
+          name: ascending
+          schema: { type: boolean, default: true }
+        - in: query
+          name: limit
+          schema: { type: integer }
+        - in: query
+          name: single
+          schema: { type: boolean }
+      responses: { '200': { description: Filtered records for current user } }
+    post:
+      tags: [Legacy data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      parameters: [{ in: path, name: table, required: true, schema: { type: string } }]
+      requestBody: { $ref: '#/components/requestBodies/GuestData' }
+      responses: { '200': { description: Table mutation result } }
+    patch:
+      tags: [Legacy data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      parameters: [{ in: path, name: table, required: true, schema: { type: string } }]
+      requestBody: { $ref: '#/components/requestBodies/GuestData' }
+      responses: { '200': { description: Table mutation result } }
+    delete:
+      tags: [Legacy data]
+      security: [{ FirebaseBearer: [], AppCheck: [] }]
+      parameters: [{ in: path, name: table, required: true, schema: { type: string } }]
+      responses: { '200': { description: Table mutation result } }
+components:
+  securitySchemes:
+    FirebaseBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: Firebase ID token
+      description: Firebase ID token. Protected endpoints also require the AppCheck header.
+    AppCheck:
+      type: apiKey
+      in: header
+      name: X-Firebase-AppCheck
+    GuestInvitation:
+      type: apiKey
+      in: header
+      name: X-Guest-Invitation
+      description: Raw invitation token returned by the host's guest-invitation creation flow.
+  parameters:
+    Id:
+      in: path
+      name: id
+      required: true
+      schema: { type: string }
+    StorageKey:
+      in: path
+      name: key
+      required: true
+      schema: { type: string }
+      description: Storage object key, including bucket; encode path segments as needed.
+  requestBodies:
+    Data:
+      required: true
+      content:
+        application/json:
+          schema: { type: object, properties: { data: { type: object, additionalProperties: true } } }
+    GuestData:
+      required: true
+      content:
+        application/json:
+          schema: { type: object, additionalProperties: true }
+    MfaToken:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [token]
+            properties: { token: { type: string, description: Six-digit TOTP or recovery code } }
