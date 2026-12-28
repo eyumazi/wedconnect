@@ -78,9 +78,13 @@ class _GuestHomeScreenState extends State<GuestHomeScreen> {
     _pages = [
       const SizedBox(), // Home (handled separately)
       _guestId != null
-          ? Signboardscreen(isHost: false, guestId: _guestId!)
+          ? Signboardscreen(
+              isHost: false,
+              guestId: _guestId!,
+              guestToken: guestToken,
+            )
           : const Placeholder(),
-      PhotoWallScreen(isHost: false, guestId: _guestId),
+      PhotoWallScreen(isHost: false, guestId: _guestId, guestToken: guestToken),
       ThankYouScreen(isHost: false), // Thank You
     ];
   }
@@ -133,10 +137,15 @@ class _GuestHomeScreenState extends State<GuestHomeScreen> {
             ? Signboardscreen(
                 isHost: false,
                 guestId: _guestId!,
+                guestToken: guestToken,
               ) // Sign Board for GUESTS
             : const Placeholder(),
-        ThankYouScreen(isHost: false), // Gallery
-        const Placeholder(), // Thank You
+        PhotoWallScreen(
+          isHost: false,
+          guestId: _guestId,
+          guestToken: guestToken,
+        ), // Gallery
+        ThankYouScreen(isHost: false), // Thank You
       ];
     });
   }
@@ -435,7 +444,11 @@ class _GuestHomeScreenState extends State<GuestHomeScreen> {
               children: [
                 Positioned.fill(
                   child: coverUrl != null && coverUrl.isNotEmpty
-                      ? AuthImage(url: coverUrl, fit: BoxFit.cover)
+                      ? AuthImage(
+                          url: coverUrl,
+                          fit: BoxFit.cover,
+                          guestToken: guestToken,
+                        )
                       : Container(
                           color: Colors.blueGrey,
                           child: const Center(

@@ -241,6 +241,7 @@ class BackendClient {
     bool authenticated = true,
     Uint8List? bytes,
     String? contentType,
+    Map<String, String>? headers,
   }) async {
     String? token;
     if (authenticated) {
@@ -261,6 +262,7 @@ class BackendClient {
       appCheckToken: appCheckToken,
       bytes: bytes,
       contentType: contentType,
+      extraHeaders: headers,
     );
   }
 
@@ -292,6 +294,7 @@ class BackendClient {
     String? appCheckToken,
     Uint8List? bytes,
     String? contentType,
+    Map<String, String>? extraHeaders,
   }) {
     final uri = Uri.parse('$baseUrl$path').replace(queryParameters: query);
     final headers = <String, String>{
@@ -299,6 +302,7 @@ class BackendClient {
       if (appCheckToken != null) 'X-Firebase-AppCheck': appCheckToken,
       if (body != null) 'Content-Type': 'application/json',
       if (contentType != null) 'Content-Type': contentType,
+      ...?extraHeaders,
     };
     final encoded = bytes ?? (body == null ? null : jsonEncode(body));
     switch (method) {
@@ -328,7 +332,7 @@ class BackendClient {
   /// image within a single app session. The cache is shared across all widgets.
   static final _imageCache = <String, Uint8List>{};
 
-  Future<Uint8List?> fetchImageBytes(String url) async {
+  Future<Uint8List?> fetchImageBytes(String url, {String? guestToken}) async {
     if (url.isEmpty) return null;
     final cached = _imageCache[url];
     if (cached != null) return cached;
@@ -343,10 +347,15 @@ class BackendClient {
       final client = http.Client();
       try {
         // Step 1 — authenticated request, do NOT follow redirects automatically.
-        final request = http.Request('GET', Uri.parse(url))
+        final requestUrl = guestToken == null ? url : _guestStorageUrl(url);
+        if (requestUrl == null) return null;
+        final request = http.Request('GET', Uri.parse(requestUrl))
           ..followRedirects = false
           ..headers['Authorization'] = token != null ? 'Bearer $token' : '';
         request.headers['X-Firebase-AppCheck'] = appCheckToken;
+        if (guestToken != null) {
+          request.headers['X-Guest-Invitation'] = guestToken;
+        }
         final streamed = await client.send(request);
 
         Uint8List? bytes;
@@ -369,6 +378,22 @@ class BackendClient {
         client.close();
       }
     } catch (_) {}
+    return null;
+  }
+
+  String? _guestStorageUrl(String url) {
+    final path = Uri.tryParse(url)?.path;
+    if (path == null) return null;
+    for (final marker in const [
+      '/storage/download/',
+      '/storage/presigned-download/',
+    ]) {
+      final index = path.indexOf(marker);
+      if (index >= 0) {
+        final key = path.substring(index + marker.length);
+        return '$baseUrl/guest-invitations/storage/$key';
+      }
+    }
     return null;
   }
 
@@ -758,6 +783,7 @@ class BackendStorage {
 /// or [BackendClient.resolveImageUrl]. Falls back to [errorWidget] on failure.
 class AuthImage extends StatefulWidget {
   final String? url;
+  final String? guestToken;
   final BoxFit fit;
   final double? width;
   final double? height;
@@ -767,6 +793,7 @@ class AuthImage extends StatefulWidget {
   const AuthImage({
     super.key,
     required this.url,
+    this.guestToken,
     this.fit = BoxFit.cover,
     this.width,
     this.height,
@@ -794,13 +821,16 @@ class _AuthImageState extends State<AuthImage> {
     // paths, and legacy presigned-download paths all become full absolute URLs.
     final resolved = BackendClient.resolveImageUrl(url);
     if (resolved.isEmpty) return Future.value(null);
-    return BackendClient.instance.fetchImageBytes(resolved);
+    return BackendClient.instance.fetchImageBytes(
+      resolved,
+      guestToken: widget.guestToken,
+    );
   }
 
   @override
   void didUpdateWidget(AuthImage old) {
     super.didUpdateWidget(old);
-    if (old.url != widget.url) {
+    if (old.url != widget.url || old.guestToken != widget.guestToken) {
       setState(() => _future = _fetch());
     }
   }
@@ -854,12 +884,14 @@ class _AuthImageState extends State<AuthImage> {
 /// Use in place of [CircleAvatar(backgroundImage: NetworkImage(url))] for B2 storage URLs.
 class AuthCircleAvatar extends StatefulWidget {
   final String? url;
+  final String? guestToken;
   final double radius;
   final Widget? fallbackChild;
 
   const AuthCircleAvatar({
     super.key,
     required this.url,
+    this.guestToken,
     this.radius = 24,
     this.fallbackChild,
   });
@@ -880,7 +912,7 @@ class _AuthCircleAvatarState extends State<AuthCircleAvatar> {
   @override
   void didUpdateWidget(AuthCircleAvatar old) {
     super.didUpdateWidget(old);
-    if (old.url != widget.url) {
+    if (old.url != widget.url || old.guestToken != widget.guestToken) {
       setState(() => _future = _fetch());
     }
   }
@@ -890,7 +922,10 @@ class _AuthCircleAvatarState extends State<AuthCircleAvatar> {
     if (url == null || url.isEmpty) return Future.value(null);
     final resolved = BackendClient.resolveImageUrl(url);
     if (resolved.isEmpty) return Future.value(null);
-    return BackendClient.instance.fetchImageBytes(resolved);
+    return BackendClient.instance.fetchImageBytes(
+      resolved,
+      guestToken: widget.guestToken,
+    );
   }
 
   @override

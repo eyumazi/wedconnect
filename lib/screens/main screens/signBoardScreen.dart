@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -11,8 +12,14 @@ import 'package:wedconnect/services/backend_client.dart';
 class Signboardscreen extends StatefulWidget {
   final bool isHost; // Determine if user is host or guest
   final String? guestId; // Guest UUID (if user is a guest)
+  final String? guestToken;
 
-  const Signboardscreen({super.key, required this.isHost, this.guestId});
+  const Signboardscreen({
+    super.key,
+    required this.isHost,
+    this.guestId,
+    this.guestToken,
+  });
 
   @override
   State<Signboardscreen> createState() => _SignboardscreenState();
@@ -60,12 +67,15 @@ class _SignboardscreenState extends State<Signboardscreen> {
 
   Future<Map<String, dynamic>?> _fetchCurrentGuest() async {
     try {
-      final response = await backend
-          .from('guests')
-          .select('id, guest_name, guest_photo_url, user_id')
-          .eq('id', widget.guestId!)
-          .single();
-      return response;
+      if (widget.guestToken == null) return null;
+      final response = await backend.request(
+        'GET',
+        '/guest-invitations/me',
+        authenticated: false,
+        headers: {'X-Guest-Invitation': widget.guestToken!},
+      );
+      if (response.statusCode >= 300) return null;
+      return BackendClient.decode(response);
     } catch (e) {
       print('Error fetching current guest: $e');
       return null;
@@ -75,15 +85,18 @@ class _SignboardscreenState extends State<Signboardscreen> {
   // Fetch all wishes for the current wedding (guest view)
   Future<List<Map<String, dynamic>>> _fetchAllWishesForCurrentWedding() async {
     try {
-      // GET /sign-board-wishes?guestId= returns wishes for this guest's
-      // own entries. The backend now embeds guest info in each row.
-      final response = await backend
-          .from('sign_board_wishes')
-          .select()
-          .eq('guest_id', widget.guestId!)
-          .order('created_at', ascending: false);
-
-      return List<Map<String, dynamic>>.from(response as List);
+      if (widget.guestToken == null) return [];
+      final response = await backend.request(
+        'GET',
+        '/guest-invitations/sign-board-wishes',
+        authenticated: false,
+        headers: {'X-Guest-Invitation': widget.guestToken!},
+      );
+      if (response.statusCode >= 300) {
+        throw BackendAuthException(BackendClient.errorMessage(response));
+      }
+      final value = jsonDecode(response.body) as List<dynamic>;
+      return List<Map<String, dynamic>>.from(value);
     } catch (e) {
       print('Error fetching all wishes: $e');
       return [];
@@ -130,6 +143,7 @@ class _SignboardscreenState extends State<Signboardscreen> {
       backgroundColor: Colors.transparent,
       builder: (_) => _WishFormOverlay(
         guestId: widget.guestId!,
+        guestToken: widget.guestToken,
         isEditing: wishId != null,
         initialMessage: initialMessage,
         existingImageUrl: existingImageUrl,
@@ -236,6 +250,7 @@ class _SignboardscreenState extends State<Signboardscreen> {
             Row(
               children: [
                 AuthCircleAvatar(
+                  guestToken: widget.isHost ? null : widget.guestToken,
                   url: guestPhotoUrl != null
                       ? BackendClient.resolveImageUrl(guestPhotoUrl)
                       : null,
@@ -324,9 +339,13 @@ class _SignboardscreenState extends State<Signboardscreen> {
                 borderRadius: BorderRadius.circular(12),
                 child: AuthImage(
                   url: BackendClient.resolveImageUrl(wish['image_url']),
+                  guestToken: widget.isHost ? null : widget.guestToken,
                   width: double.infinity,
                   fit: BoxFit.cover,
-                  errorWidget: const Icon(Icons.broken_image, color: Colors.grey),
+                  errorWidget: const Icon(
+                    Icons.broken_image,
+                    color: Colors.grey,
+                  ),
                 ),
               ),
             ],
@@ -529,6 +548,7 @@ class _SignboardscreenState extends State<Signboardscreen> {
 
 class _WishFormOverlay extends StatefulWidget {
   final String guestId;
+  final String? guestToken;
   final bool isEditing;
   final String? initialMessage;
   final String? existingImageUrl; // Add this
@@ -537,6 +557,7 @@ class _WishFormOverlay extends StatefulWidget {
 
   const _WishFormOverlay({
     required this.guestId,
+    this.guestToken,
     this.isEditing = false,
     this.initialMessage,
     this.existingImageUrl,
@@ -829,12 +850,16 @@ class _WishFormOverlayState extends State<_WishFormOverlay> {
                             child: CircleAvatar(
                               backgroundColor: const Color(0xFFB57BA6),
                               backgroundImage: _wishPostImage != null
-                                  ? MemoryImage(_wishPostImage!) as ImageProvider
+                                  ? MemoryImage(_wishPostImage!)
+                                        as ImageProvider
                                   : null,
                               child: _wishPostImage == null
                                   ? (_existingImageUrl != null
                                         ? AuthImage(
-                                            url: BackendClient.resolveImageUrl(_existingImageUrl),
+                                            url: BackendClient.resolveImageUrl(
+                                              _existingImageUrl,
+                                            ),
+                                            guestToken: widget.guestToken,
                                             fit: BoxFit.cover,
                                             width: 56,
                                             height: 56,

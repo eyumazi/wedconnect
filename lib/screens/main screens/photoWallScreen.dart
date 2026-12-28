@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -11,8 +12,14 @@ import 'package:wedconnect/services/backend_client.dart';
 class PhotoWallScreen extends StatefulWidget {
   final bool isHost; // Determine if user is host or guest
   final String? guestId; // Guest UUID (if user is a guest)
+  final String? guestToken;
 
-  const PhotoWallScreen({super.key, required this.isHost, this.guestId});
+  const PhotoWallScreen({
+    super.key,
+    required this.isHost,
+    this.guestId,
+    this.guestToken,
+  });
 
   @override
   State<PhotoWallScreen> createState() => _PhotoWallScreenState();
@@ -61,12 +68,15 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
 
   Future<Map<String, dynamic>?> _fetchCurrentGuest() async {
     try {
-      final response = await backend
-          .from('guests')
-          .select('id, guest_name, guest_photo_url, user_id')
-          .eq('id', widget.guestId!)
-          .single();
-      return response;
+      if (widget.guestToken == null) return null;
+      final response = await backend.request(
+        'GET',
+        '/guest-invitations/me',
+        authenticated: false,
+        headers: {'X-Guest-Invitation': widget.guestToken!},
+      );
+      if (response.statusCode >= 300) return null;
+      return BackendClient.decode(response);
     } catch (e) {
       print('Error fetching current guest: $e');
       return null;
@@ -77,17 +87,18 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
   Future<List<Map<String, dynamic>>>
   _fetchAllMemoriesForCurrentWedding() async {
     try {
-      // Get the host's UID from this guest's record so we can call /memories/host
-      // scoped to the same host. We authenticate as the guest's Firebase account.
-      // The /memories/host endpoint returns all memories for the current user's guests,
-      // so we pass the guestId filter to get the per-guest subset.
-      final response = await backend
-          .from('memories')
-          .select()
-          .eq('guest_id', widget.guestId!)
-          .order('created_at', ascending: false);
-
-      return List<Map<String, dynamic>>.from(response as List);
+      if (widget.guestToken == null) return [];
+      final response = await backend.request(
+        'GET',
+        '/guest-invitations/memories',
+        authenticated: false,
+        headers: {'X-Guest-Invitation': widget.guestToken!},
+      );
+      if (response.statusCode >= 300) {
+        throw BackendAuthException(BackendClient.errorMessage(response));
+      }
+      final value = jsonDecode(response.body) as List<dynamic>;
+      return List<Map<String, dynamic>>.from(value);
     } catch (e) {
       print('Error fetching all memories: $e');
       return [];
@@ -238,6 +249,7 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
                   borderRadius: BorderRadius.circular(12),
                   child: AuthImage(
                     url: BackendClient.resolveImageUrl(imageUrl),
+                    guestToken: widget.isHost ? null : widget.guestToken,
                     fit: BoxFit.cover,
                     width: double.infinity,
                     height: double.infinity,
@@ -318,11 +330,20 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
                       child: Row(
                         children: [
                           AuthCircleAvatar(
+                            guestToken: widget.isHost
+                                ? null
+                                : widget.guestToken,
                             url: memory['guests'] != null
-                                ? BackendClient.resolveImageUrl(memory['guests']['guest_photo_url'])
+                                ? BackendClient.resolveImageUrl(
+                                    memory['guests']['guest_photo_url'],
+                                  )
                                 : null,
                             radius: 14,
-                            fallbackChild: Icon(Icons.person, size: 14, color: Colors.white),
+                            fallbackChild: Icon(
+                              Icons.person,
+                              size: 14,
+                              color: Colors.white,
+                            ),
                           ),
                           SizedBox(width: 8),
                           Expanded(
@@ -384,8 +405,11 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
             child: Row(
               children: [
                 AuthCircleAvatar(
+                  guestToken: widget.isHost ? null : widget.guestToken,
                   url: memory['guests'] != null
-                      ? BackendClient.resolveImageUrl(memory['guests']['guest_photo_url'])
+                      ? BackendClient.resolveImageUrl(
+                          memory['guests']['guest_photo_url'],
+                        )
                       : null,
                   radius: 20,
                   fallbackChild: const Icon(Icons.person, color: Colors.white),
@@ -433,6 +457,7 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
               borderRadius: BorderRadius.circular(12),
               child: AuthImage(
                 url: BackendClient.resolveImageUrl(imageUrl),
+                guestToken: widget.isHost ? null : widget.guestToken,
                 fit: BoxFit.cover,
                 width: double.infinity,
                 height: double.infinity,
