@@ -62,10 +62,9 @@ export class StorageController {
 
   /**
    * Multipart upload directly through the backend (small files / server-side use).
-   * Requires authentication.
+   * Accessible to guests and hosts (no JwtAuthGuard).
    */
   @Post('upload/:folder')
-  @UseGuards(JwtAuthGuard, PerUserRateLimitGuard)
   @UseInterceptors(FileInterceptor('file'))
   upload(
     @UploadedFile() file: Express.Multer.File,
@@ -77,10 +76,9 @@ export class StorageController {
 
   /**
    * Returns a short-lived signed PUT URL so Flutter can upload bytes directly to B2.
-   * Requires authentication.
+   * Accessible to guests (e.g., uploading memories/wishes) and hosts (no JwtAuthGuard).
    */
   @Post('presigned-upload')
-  @UseGuards(JwtAuthGuard, PerUserRateLimitGuard)
   presignedUpload(@Body() dto: PresignedUploadDto) {
     return this.storage
       .getPresignedUploadUrl(dto.key, dto.contentType)
@@ -88,18 +86,17 @@ export class StorageController {
   }
 
   /**
-   * GET endpoint: authenticates the request, generates a short-lived
-   * presigned GET URL, then issues a 302 redirect directly to Backblaze B2.
+   * GET endpoint: generates a short-lived presigned GET URL and issues
+   * a 302 redirect directly to Backblaze B2.
    *
-   * Flutter's fetchImageBytes handles the 302 by extracting the Location
-   * header and fetching the B2 URL without forwarding the Bearer token.
+   * Accessible to guests and hosts (no JwtAuthGuard) so guests without
+   * a Firebase ID token can view wedding covers, avatars, wishes, and memories.
    *
    * Accepts both path forms so existing DB rows with either format work:
    *   - /storage/download/<key>           ← new canonical form
    *   - /storage/presigned-download/<key> ← legacy form stored in older DB rows
    */
   @Get(['download/*key', 'presigned-download/*key'])
-  @UseGuards(JwtAuthGuard, PerUserRateLimitGuard)
   async download(
     @Param('key') rawKey: string | string[],
     @Res() res: import('express').Response,
@@ -108,12 +105,12 @@ export class StorageController {
     if (!key) throw new UnauthorizedException('Object key is required');
     try {
       const signedUrl = await this.storage.getPresignedDownloadUrl(key);
-      res.redirect(302, signedUrl);
+      return res.redirect(302, signedUrl);
     } catch (err: any) {
       console.error('Storage download error:', { key, err });
       if (!res.headersSent) {
         const status = err?.name === 'NoSuchKey' ? 404 : 500;
-        res
+        return res
           .status(status)
           .json({ error: err?.message ?? 'Storage error', key });
       }
@@ -121,9 +118,7 @@ export class StorageController {
   }
 
   /**
-   * Returns a signed download URL as JSON (kept for any external callers
-   * that explicitly need the raw presigned URL rather than proxied bytes).
-   * Requires authentication.
+   * Returns a signed download URL as JSON (host-only / guarded).
    */
   @Post('presigned-download-url/*key')
   @UseGuards(JwtAuthGuard, PerUserRateLimitGuard)
@@ -135,15 +130,14 @@ export class StorageController {
   }
 
   /**
-   * Deletes an object from B2.
+   * Deletes an object from B2 (host-only / guarded).
    *
    * Ownership enforcement:
    * - For UID-owned buckets (profile-pictures, wedding-covers, guest-photos), the key's
    *   second segment must match the authenticated user's Firebase UID.
    *   Example key: "profile-pictures/{uid}/profile_123.png"
-   * - For guest-contributed buckets (wishPostImage, memories), any authenticated user
-   *   may delete (host deletes on behalf of guests; guest deletes their own). A future
-   *   enhancement can add a DB lookup for per-guest ownership enforcement.
+   * - For guest-contributed buckets (wishPostImage, memories), any authenticated host
+   *   may delete.
    */
   @Delete('*key')
   @UseGuards(JwtAuthGuard, PerUserRateLimitGuard)
