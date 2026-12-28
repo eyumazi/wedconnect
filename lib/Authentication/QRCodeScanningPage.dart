@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:get/get.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -28,20 +26,6 @@ class _QRScanScreenState extends State<QRScanScreen> {
     super.dispose();
   }
 
-  // Function to mark guest as arrived
-  Future<void> _markGuestAsArrived(String guestId) async {
-    try {
-      await backend.rpc(
-        'mark_guest_arrived_by_id',
-        params: {'guest_id_param': guestId},
-      );
-
-      debugPrint('Guest $guestId marked as arrived');
-    } catch (e) {
-      debugPrint('Error marking guest as arrived: $e');
-    }
-  }
-
   Future<void> processQRCode(String qrData) async {
     if (isProcessing) return;
 
@@ -52,124 +36,39 @@ class _QRScanScreenState extends State<QRScanScreen> {
     });
 
     try {
-      // Try to parse as JSON first (new QR format)
-      Map<String, dynamic>? qrJson;
-      try {
-        qrJson = json.decode(qrData);
-      } catch (_) {}
-
-      String? guestId;
-      String? guestName;
-
-      if (qrJson != null && qrJson['type'] == 'guest_invitation') {
-        // New QR format with guest info
-        guestId = qrJson['guest_id_param'] as String?;
-        guestName = qrJson['guest_name'] as String?;
-
-        if (guestId != null) {
-          // Verify guest exists
-          final guestResponse = await backend
-              .from('guests')
-              .select()
-              .eq('id', guestId)
-              .maybeSingle();
-
-          if (guestResponse != null) {
-            guestName = guestResponse['guest_name'] ?? 'Guest';
-
-            // MARKS GUEST AS ARRIVED
-            await _markGuestAsArrived(guestId);
-
-            setState(() {
-              isSuccess = true;
-              statusMessage = 'Welcome, $guestName!';
-            });
-
-            await Future.delayed(Duration(seconds: 1));
-
-            if (mounted) {
-              // Navigate to GuestHomeScreen WITH guestId
-              Get.offAll(
-                () => GuestHomeScreen(guestToken: qrData, guestId: guestId),
-              );
-            }
-            return;
-          }
-        }
+      final response = await backend.request(
+        'POST',
+        '/guest-invitations/scan',
+        authenticated: false,
+        body: {'token': qrData},
+      );
+      if (response.statusCode >= 300) {
+        throw BackendAuthException(BackendClient.errorMessage(response));
+      }
+      final result = BackendClient.decode(response);
+      final guestId = result['guestId'] as String?;
+      final guestName = result['guestName'] as String? ?? 'Guest';
+      if (guestId == null) {
+        throw const BackendAuthException(
+          'Invitation did not identify a guest.',
+        );
       }
 
-      final guestResponse = await backend
-          .from('guests')
-          .select()
-          .eq('invitation_token', qrData)
-          .maybeSingle();
+      setState(() {
+        isSuccess = true;
+        statusMessage = 'Welcome, $guestName!';
+      });
 
-      if (guestResponse != null) {
-        guestId = guestResponse['id'];
-        guestName = guestResponse['guest_name'] ?? 'Guest';
-
-        // MARK GUEST AS ARRIVED
-        await _markGuestAsArrived(guestId!);
-
-        setState(() {
-          isSuccess = true;
-          statusMessage = 'Welcome, $guestName!';
-        });
-
-        await Future.delayed(Duration(seconds: 1));
-
-        if (mounted) {
-          Get.offAll(
-            () => GuestHomeScreen(guestToken: qrData, guestId: guestId),
-          );
-        }
-        return;
-      }
-      try {
-        final response = await backend.rpc(
-          'mark_guest_arrived',
-          params: {'qr_data_param': qrData},
-        );
-
-        final result = response as Map<String, dynamic>;
-
-        setState(() {
-          isSuccess = result['success'] ?? false;
-          statusMessage = result['message'] ?? 'Processing complete';
-
-          if (result['guest_name'] != null) {
-            statusMessage = '${result['guest_name']} - $statusMessage';
-          }
-        });
-
-        Get.snackbar(
-          isSuccess ? 'Success' : 'Error',
-          statusMessage!,
-          snackPosition: SnackPosition.BOTTOM,
-          backgroundColor: isSuccess ? Colors.green : Colors.red,
-          colorText: Colors.white,
-          duration: Duration(seconds: 3),
-        );
-
-        if (isSuccess) {
-          await Future.delayed(Duration(seconds: 2));
-          resetScanner();
-        }
-      } catch (e) {
-        // Not an arrival QR either
-        setState(() {
-          isSuccess = false;
-          statusMessage =
-              'Invalid QR code. Please scan a valid guest invitation.';
-        });
-
-        Get.snackbar(
-          'Invalid QR Code',
-          'Invalid QR code',
-          snackPosition: SnackPosition.BOTTOM,
-          backgroundColor: Colors.red,
-          colorText: Colors.white,
-          duration: Duration(seconds: 3),
+      await Future.delayed(const Duration(seconds: 1));
+      if (mounted) {
+        final wedding = result['wedding'];
+        Get.offAll(
+          () => GuestHomeScreen(
+            guestToken: qrData,
+            guestId: guestId,
+            guestName: guestName,
+            initialWedding: wedding is Map<String, dynamic> ? wedding : null,
+          ),
         );
       }
     } catch (e) {

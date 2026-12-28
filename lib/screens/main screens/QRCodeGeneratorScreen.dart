@@ -1,9 +1,7 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:path_provider/path_provider.dart';
@@ -30,7 +28,6 @@ class _QRCodeGeneratorScreenState extends State<QRCodeGeneratorScreen> {
   bool isLoading = true;
 
   final backend = BackendClient.instance;
-  final uid = FirebaseAuth.instance.currentUser!.uid;
 
   @override
   void initState() {
@@ -60,32 +57,22 @@ class _QRCodeGeneratorScreenState extends State<QRCodeGeneratorScreen> {
   // ===== Generate QR Token =====
   Future<void> _generateInvitationQRCode() async {
     try {
-      // Get full guest info to embed in QR
-      final guestResponse = await backend
-          .from('guests')
-          .select('id, guest_name, phone_number')
-          .eq('id', widget.guestId)
-          .single();
-
-      // Create a structured QR data that includes guest ID
-      final qrPayload = {
-        'type': 'guest_invitation',
-        'guest_id': widget.guestId,
-        'guest_name': guestResponse['guest_name'],
-        'timestamp': DateTime.now().toIso8601String(),
-      };
-
-      // Convert to JSON string for QR code
-      final qrDataString = json.encode(qrPayload);
-
-      // Store this QR data in the guest's record
-      await backend
-          .from('guests')
-          .update({'invitation_token': qrDataString})
-          .eq('id', widget.guestId);
+      final response = await backend.request(
+        'POST',
+        '/guests/${widget.guestId}/invitation',
+      );
+      if (response.statusCode >= 300) {
+        throw BackendAuthException(BackendClient.errorMessage(response));
+      }
+      final token = BackendClient.decode(response)['token'];
+      if (token is! String || token.isEmpty) {
+        throw const BackendAuthException(
+          'The server did not return an invitation token.',
+        );
+      }
 
       setState(() {
-        qrData = qrDataString;
+        qrData = token;
         isLoading = false;
       });
     } catch (e) {
@@ -249,7 +236,7 @@ class _QRCodeGeneratorScreenState extends State<QRCodeGeneratorScreen> {
         ),
         const SizedBox(height: 16),
         const Text(
-          'Scan this QR code to accept invitation',
+          'Unique guest invitation. Scan it to check in.',
           textAlign: TextAlign.center,
         ),
       ],

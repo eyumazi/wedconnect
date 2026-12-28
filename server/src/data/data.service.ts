@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { createHash, randomBytes } from 'node:crypto';
 import { Guest, Memory, Profile, SignBoardWish, Wedding } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 
@@ -123,10 +124,7 @@ export class DataService {
     return profile ? [profileRecord(profile)] : [];
   }
 
-  async upsertProfile(
-    userId: string,
-    data: Record<string, unknown>,
-  ) {
+  async upsertProfile(userId: string, data: Record<string, unknown>) {
     const role = nullableString(data, 'role');
     if (role != null && role !== 'groom' && role !== 'bride') {
       throw new BadRequestException('role must be groom or bride');
@@ -240,10 +238,7 @@ export class DataService {
     return rows.map(guestRecord);
   }
 
-  async createGuest(
-    userId: string,
-    data: Record<string, unknown>,
-  ) {
+  async createGuest(userId: string, data: Record<string, unknown>) {
     return this.prisma.$transaction(async (tx) => {
       const guest = await tx.guest.create({
         data: {
@@ -271,11 +266,7 @@ export class DataService {
     });
   }
 
-  async updateGuest(
-    userId: string,
-    id: string,
-    data: Record<string, unknown>,
-  ) {
+  async updateGuest(userId: string, id: string, data: Record<string, unknown>) {
     const existing = await this.prisma.guest.findFirst({
       where: { id, userId },
       select: { id: true },
@@ -297,6 +288,20 @@ export class DataService {
         ...(data.is_arrived !== undefined
           ? { isArrived: Boolean(data.is_arrived) }
           : {}),
+        ...(typeof data.invitation_sent === 'boolean'
+          ? { invitationSent: data.invitation_sent }
+          : {}),
+        ...(data.invitation_expiry !== undefined
+          ? {
+              invitationExpiry:
+                data.invitation_expiry === null
+                  ? null
+                  : dateValue(data.invitation_expiry, 'invitation_expiry'),
+            }
+          : {}),
+        ...(typeof data.guest_access === 'boolean'
+          ? { guestAccess: data.guest_access }
+          : {}),
         updatedAt: new Date(),
       },
     });
@@ -312,16 +317,46 @@ export class DataService {
     await this.prisma.guest.delete({ where: { id } });
   }
 
+  async issueGuestInvitation(userId: string, guestId: string) {
+    const guest = await this.prisma.guest.findFirst({
+      where: { id: guestId, userId },
+      select: { id: true, guestName: true },
+    });
+    if (!guest) throw new NotFoundException('Guest not found');
+
+    const token = randomBytes(32).toString('base64url');
+    const invitationExpiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    await this.prisma.guest.update({
+      where: { id: guest.id },
+      data: {
+        invitationToken: createHash('sha256').update(token).digest('hex'),
+        invitationExpiry,
+        invitationSent: false,
+        guestAccess: true,
+        updatedAt: new Date(),
+      },
+    });
+    return { token, guestName: guest.guestName, expiresAt: invitationExpiry };
+  }
+
   async memories(userId: string, guestId: string) {
     await this.assertGuestOwner(userId, guestId);
     const rows = await this.prisma.memory.findMany({
       where: { guestId },
       orderBy: { createdAt: 'desc' },
-      include: { guest: { select: { guestName: true, guestPhotoUrl: true, userId: true } } },
+      include: {
+        guest: {
+          select: { guestName: true, guestPhotoUrl: true, userId: true },
+        },
+      },
     });
     return rows.map((m) => ({
       ...memoryRecord(m),
-      guests: { guest_name: m.guest?.guestName ?? null, guest_photo_url: m.guest?.guestPhotoUrl ?? null, user_id: m.guest?.userId ?? null },
+      guests: {
+        guest_name: m.guest?.guestName ?? null,
+        guest_photo_url: m.guest?.guestPhotoUrl ?? null,
+        user_id: m.guest?.userId ?? null,
+      },
     }));
   }
 
@@ -330,11 +365,19 @@ export class DataService {
     const rows = await this.prisma.memory.findMany({
       where: { guest: { userId } },
       orderBy: { createdAt: 'desc' },
-      include: { guest: { select: { guestName: true, guestPhotoUrl: true, userId: true } } },
+      include: {
+        guest: {
+          select: { guestName: true, guestPhotoUrl: true, userId: true },
+        },
+      },
     });
     return rows.map((m) => ({
       ...memoryRecord(m),
-      guests: { guest_name: m.guest?.guestName ?? null, guest_photo_url: m.guest?.guestPhotoUrl ?? null, user_id: m.guest?.userId ?? null },
+      guests: {
+        guest_name: m.guest?.guestName ?? null,
+        guest_photo_url: m.guest?.guestPhotoUrl ?? null,
+        user_id: m.guest?.userId ?? null,
+      },
     }));
   }
 
@@ -371,11 +414,19 @@ export class DataService {
     const rows = await this.prisma.signBoardWish.findMany({
       where: { guestId },
       orderBy: { createdAt: 'desc' },
-      include: { guest: { select: { guestName: true, guestPhotoUrl: true, userId: true } } },
+      include: {
+        guest: {
+          select: { guestName: true, guestPhotoUrl: true, userId: true },
+        },
+      },
     });
     return rows.map((w) => ({
       ...wishRecord(w),
-      guests: { guest_name: w.guest?.guestName ?? null, guest_photo_url: w.guest?.guestPhotoUrl ?? null, user_id: w.guest?.userId ?? null },
+      guests: {
+        guest_name: w.guest?.guestName ?? null,
+        guest_photo_url: w.guest?.guestPhotoUrl ?? null,
+        user_id: w.guest?.userId ?? null,
+      },
     }));
   }
 
@@ -384,11 +435,19 @@ export class DataService {
     const rows = await this.prisma.signBoardWish.findMany({
       where: { guest: { userId } },
       orderBy: { createdAt: 'desc' },
-      include: { guest: { select: { guestName: true, guestPhotoUrl: true, userId: true } } },
+      include: {
+        guest: {
+          select: { guestName: true, guestPhotoUrl: true, userId: true },
+        },
+      },
     });
     return rows.map((w) => ({
       ...wishRecord(w),
-      guests: { guest_name: w.guest?.guestName ?? null, guest_photo_url: w.guest?.guestPhotoUrl ?? null, user_id: w.guest?.userId ?? null },
+      guests: {
+        guest_name: w.guest?.guestName ?? null,
+        guest_photo_url: w.guest?.guestPhotoUrl ?? null,
+        user_id: w.guest?.userId ?? null,
+      },
     }));
   }
 
@@ -408,11 +467,7 @@ export class DataService {
     return wishRecord(wish);
   }
 
-  async updateWish(
-    userId: string,
-    id: string,
-    data: Record<string, unknown>,
-  ) {
+  async updateWish(userId: string, id: string, data: Record<string, unknown>) {
     const wish = await this.prisma.signBoardWish.findUnique({
       where: { id },
       include: { guest: { select: { userId: true } } },

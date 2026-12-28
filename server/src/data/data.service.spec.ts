@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { PrismaService } from '../prisma.service';
 import { DataService } from './data.service';
 
@@ -92,5 +93,43 @@ describe('DataService', () => {
       userId: 'firebase-host-id',
       guestName: 'Guest',
     });
+  });
+
+  it('issues distinct random invitation tokens and stores only their hashes', async () => {
+    const update = jest.fn().mockResolvedValue({});
+    const prisma = {
+      guest: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'guest-uuid',
+          guestName: 'Guest',
+        }),
+        update,
+      },
+    } as unknown as PrismaService;
+    const service = new DataService(prisma);
+
+    const first = await service.issueGuestInvitation(
+      'firebase-host-id',
+      'guest-uuid',
+    );
+    const second = await service.issueGuestInvitation(
+      'firebase-host-id',
+      'guest-uuid',
+    );
+
+    expect(first.token).toHaveLength(43);
+    expect(second.token).toHaveLength(43);
+    expect(first.token).not.toBe(second.token);
+    expect(update).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        data: expect.objectContaining({
+          invitationToken: createHash('sha256')
+            .update(first.token)
+            .digest('hex'),
+          guestAccess: true,
+        }),
+      }),
+    );
   });
 });

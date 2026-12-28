@@ -60,10 +60,7 @@ export class DataController {
 
   @Post('guests')
   guest(@Req() req: AuthenticatedRequest, @Body() dto: DataDto) {
-    return this.data.createGuest(
-      req.user.sub,
-      dto.data,
-    );
+    return this.data.createGuest(req.user.sub, dto.data);
   }
 
   @Patch('guests/:id')
@@ -79,6 +76,14 @@ export class DataController {
   async deleteGuest(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
     await this.data.deleteGuest(req.user.sub, id);
     return { deleted: true };
+  }
+
+  @Post('guests/:id/invitation')
+  issueGuestInvitation(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+  ) {
+    return this.data.issueGuestInvitation(req.user.sub, id);
   }
 
   @Get('memories')

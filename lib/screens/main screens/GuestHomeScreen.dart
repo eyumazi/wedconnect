@@ -16,8 +16,16 @@ import 'package:wedconnect/screens/main%20screens/signBoardScreen.dart';
 class GuestHomeScreen extends StatefulWidget {
   final String? guestToken;
   final String? guestId;
+  final String? guestName;
+  final Map<String, dynamic>? initialWedding;
 
-  const GuestHomeScreen({super.key, this.guestToken, this.guestId});
+  const GuestHomeScreen({
+    super.key,
+    this.guestToken,
+    this.guestId,
+    this.guestName,
+    this.initialWedding,
+  });
 
   @override
   State<GuestHomeScreen> createState() => _GuestHomeScreenState();
@@ -45,14 +53,26 @@ class _GuestHomeScreenState extends State<GuestHomeScreen> {
     super.initState();
     guestToken = widget.guestToken;
     _guestId = widget.guestId;
+    guestName = widget.guestName;
 
-    if (_guestId != null) {
+    if (_guestId != null && guestName == null) {
       _loadGuestInfo();
-    } else if (guestToken != null) {
+    } else if (_guestId == null && guestToken != null) {
       _loadGuestIdFromToken();
     }
 
-    _loadWeddingData();
+    if (widget.initialWedding != null) {
+      weddingData = [widget.initialWedding!];
+      final mapImage = widget.initialWedding!['venue_map_image'];
+      if (mapImage is String && mapImage.isNotEmpty) {
+        try {
+          _mapImageBytes = base64Decode(mapImage);
+        } catch (_) {}
+      }
+      isLoading = false;
+    } else {
+      _loadWeddingData();
+    }
 
     // Initialize pages
     _pages = [
