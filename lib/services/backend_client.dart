@@ -731,17 +731,22 @@ class BackendStorage {
     String path,
     Object bytes, {
     FileOptions? fileOptions,
+    String? guestToken,
   }) async {
     final data = bytes is Uint8List
         ? bytes
         : throw ArgumentError('File bytes are required');
     final response = await client.request(
       'POST',
-      '/storage/presigned-upload',
+      guestToken == null
+          ? '/storage/presigned-upload'
+          : '/guest-invitations/storage-upload',
       body: {
         'key': '$bucket/$path',
         'contentType': fileOptions?.contentType ?? 'application/octet-stream',
       },
+      authenticated: guestToken == null,
+      headers: guestToken == null ? null : {'X-Guest-Invitation': guestToken},
     );
     if (response.statusCode >= 300) {
       throw BackendAuthException(BackendClient.errorMessage(response));
@@ -765,14 +770,22 @@ class BackendStorage {
     String path,
     Object bytes, {
     FileOptions? fileOptions,
-  }) => upload(path, bytes, fileOptions: fileOptions);
+    String? guestToken,
+  }) => upload(path, bytes, fileOptions: fileOptions, guestToken: guestToken);
 
   String getPublicUrl(String path) =>
       '${client.baseUrl}/storage/download/$bucket/$path';
 
-  Future<void> remove(List<String> paths) async {
+  Future<void> remove(List<String> paths, {String? guestToken}) async {
     for (final path in paths) {
-      await client.request('DELETE', '/storage/$bucket/$path');
+      await client.request(
+        'DELETE',
+        guestToken == null
+            ? '/storage/$bucket/$path'
+            : '/guest-invitations/storage/$bucket/$path',
+        authenticated: guestToken == null,
+        headers: guestToken == null ? null : {'X-Guest-Invitation': guestToken},
+      );
     }
   }
 }

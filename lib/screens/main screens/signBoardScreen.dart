@@ -193,24 +193,21 @@ class _SignboardscreenState extends State<Signboardscreen> {
     if (shouldDelete != true) return;
 
     try {
-      // First verify this wish belongs to the current guest
-      final wish = await backend
-          .from('sign_board_wishes')
-          .select('guest_id')
-          .eq('id', wishId)
-          .single();
-
-      if (wish['guest_id'] != widget.guestId) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('You can only delete your own wishes.'),
-            backgroundColor: Colors.red,
-          ),
+      final guestToken = widget.guestToken;
+      if (guestToken == null) {
+        throw const BackendAuthException(
+          'Scan your invitation again to continue.',
         );
-        return;
       }
-
-      await backend.from('sign_board_wishes').delete().eq('id', wishId);
+      final response = await backend.request(
+        'DELETE',
+        '/guest-invitations/sign-board-wishes/$wishId',
+        authenticated: false,
+        headers: {'X-Guest-Invitation': guestToken},
+      );
+      if (response.statusCode >= 300) {
+        throw BackendAuthException(BackendClient.errorMessage(response));
+      }
 
       setState(() {
         _wishesFuture = _fetchAllWishesForCurrentWedding();
@@ -601,6 +598,7 @@ class _WishFormOverlayState extends State<_WishFormOverlay> {
           path,
           image,
           fileOptions: const FileOptions(upsert: true),
+          guestToken: widget.guestToken,
         );
 
     return backend.storage.from('wishPostImage').getPublicUrl(path);
@@ -621,25 +619,17 @@ class _WishFormOverlayState extends State<_WishFormOverlay> {
 
     try {
       final backend = BackendClient.instance;
+      final guestToken = widget.guestToken;
+      if (guestToken == null) {
+        throw const BackendAuthException(
+          'Scan your invitation again to continue.',
+        );
+      }
 
       if (widget.isEditing && _editingWishId != null) {
-        // EDIT FUNCTIONALITY - IMPLEMENTED
-        // First, get the existing wish to preserve the image if not changing
-        Map<String, dynamic>? existingWish;
-        try {
-          existingWish = await backend
-              .from('sign_board_wishes')
-              .select('image_url')
-              .eq('id', _editingWishId!)
-              .single();
-        } catch (e) {
-          print('Error fetching existing wish: $e');
-        }
-
         // Update the wish message
-        final updateData = {
+        final updateData = <String, dynamic>{
           'message': _wishController.text.trim(),
-          'updated_at': DateTime.now().toIso8601String(),
         };
 
         // Handle image update
@@ -652,14 +642,17 @@ class _WishFormOverlayState extends State<_WishFormOverlay> {
           updateData['image_url'] = imageUrl!;
         } else if (_existingImageUrl != null && _wishPostImage == null) {
           updateData['image_url'] = _existingImageUrl!;
-        } else if (existingWish != null && existingWish['image_url'] != null) {
-          updateData['image_url'] = existingWish['image_url'];
         }
-        // Update the wish in database
-        await backend
-            .from('sign_board_wishes')
-            .update(updateData)
-            .eq('id', _editingWishId!);
+        final response = await backend.request(
+          'PATCH',
+          '/guest-invitations/sign-board-wishes/$_editingWishId',
+          authenticated: false,
+          headers: {'X-Guest-Invitation': guestToken},
+          body: updateData,
+        );
+        if (response.statusCode >= 300) {
+          throw BackendAuthException(BackendClient.errorMessage(response));
+        }
 
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -669,14 +662,17 @@ class _WishFormOverlayState extends State<_WishFormOverlay> {
         );
       } else {
         // CREATE NEW WISH
-        final inserted = await backend
-            .from('sign_board_wishes')
-            .insert({
-              'guest_id': widget.guestId,
-              'message': _wishController.text.trim(),
-            })
-            .select()
-            .single();
+        final response = await backend.request(
+          'POST',
+          '/guest-invitations/sign-board-wishes',
+          authenticated: false,
+          headers: {'X-Guest-Invitation': guestToken},
+          body: {'message': _wishController.text.trim()},
+        );
+        if (response.statusCode >= 300) {
+          throw BackendAuthException(BackendClient.errorMessage(response));
+        }
+        final inserted = BackendClient.decode(response);
 
         if (_wishPostImage != null) {
           final imageUrl = await _uploadWishImage(
@@ -684,10 +680,16 @@ class _WishFormOverlayState extends State<_WishFormOverlay> {
             inserted['id'],
           );
 
-          await backend
-              .from('sign_board_wishes')
-              .update({'image_url': imageUrl})
-              .eq('id', inserted['id']);
+          final imageUpdate = await backend.request(
+            'PATCH',
+            '/guest-invitations/sign-board-wishes/${inserted['id']}',
+            authenticated: false,
+            headers: {'X-Guest-Invitation': guestToken},
+            body: {'image_url': imageUrl},
+          );
+          if (imageUpdate.statusCode >= 300) {
+            throw BackendAuthException(BackendClient.errorMessage(imageUpdate));
+          }
         }
 
         ScaffoldMessenger.of(context).showSnackBar(

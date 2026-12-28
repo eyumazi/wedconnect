@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 
 @Injectable()
@@ -92,6 +98,151 @@ export class GuestInvitationService {
         user_id: wish.guest.userId,
       },
     }));
+  }
+
+  async createWish(token: string, input: Record<string, unknown>) {
+    const guest = await this.findGuest(token);
+    const message = this.requiredText(input, 'message');
+    const imageUrl = this.optionalText(input, 'image_url');
+    if (imageUrl) this.assertGuestObjectUrl(guest.id, 'wishPostImage', imageUrl);
+    const wish = await this.prisma.signBoardWish.create({
+      data: { guestId: guest.id, message, imageUrl },
+    });
+    return wish;
+  }
+
+  async updateWish(token: string, id: string, input: Record<string, unknown>) {
+    const guest = await this.findGuest(token);
+    const current = await this.prisma.signBoardWish.findUnique({
+      where: { id },
+      select: { guestId: true },
+    });
+    if (!current) throw new NotFoundException('Wish not found');
+    if (current.guestId !== guest.id) {
+      throw new ForbiddenException('Guests can edit only their own wishes');
+    }
+    const data: { message?: string; imageUrl?: string | null } = {};
+    if (input.message !== undefined) data.message = this.requiredText(input, 'message');
+    if (input.image_url !== undefined) {
+      data.imageUrl = this.optionalText(input, 'image_url');
+      if (data.imageUrl) this.assertGuestObjectUrl(guest.id, 'wishPostImage', data.imageUrl);
+    }
+    return this.prisma.signBoardWish.update({ where: { id }, data });
+  }
+
+  async deleteWish(token: string, id: string) {
+    const guest = await this.findGuest(token);
+    const current = await this.prisma.signBoardWish.findUnique({
+      where: { id },
+      select: { guestId: true },
+    });
+    if (!current) throw new NotFoundException('Wish not found');
+    if (current.guestId !== guest.id) {
+      throw new ForbiddenException('Guests can delete only their own wishes');
+    }
+    await this.prisma.signBoardWish.delete({ where: { id } });
+    return { deleted: true };
+  }
+
+  async createMemory(token: string, input: Record<string, unknown>) {
+    const guest = await this.findGuest(token);
+    const imageUrl = this.requiredText(input, 'image_url');
+    this.assertGuestObjectUrl(guest.id, 'memories', imageUrl);
+    return this.prisma.memory.create({
+      data: {
+        guestId: guest.id,
+        imageUrl,
+        caption: this.optionalText(input, 'caption'),
+      },
+    });
+  }
+
+  async updateMemory(token: string, id: string, input: Record<string, unknown>) {
+    const guest = await this.findGuest(token);
+    const current = await this.prisma.memory.findUnique({
+      where: { id },
+      select: { guestId: true },
+    });
+    if (!current) throw new NotFoundException('Memory not found');
+    if (current.guestId !== guest.id) {
+      throw new ForbiddenException('Guests can edit only their own memories');
+    }
+    const data: { imageUrl?: string; caption?: string | null } = {};
+    if (input.image_url !== undefined) {
+      data.imageUrl = this.requiredText(input, 'image_url');
+      this.assertGuestObjectUrl(guest.id, 'memories', data.imageUrl);
+    }
+    if (input.caption !== undefined) data.caption = this.optionalText(input, 'caption');
+    return this.prisma.memory.update({ where: { id }, data });
+  }
+
+  async deleteMemory(token: string, id: string) {
+    const guest = await this.findGuest(token);
+    const current = await this.prisma.memory.findUnique({
+      where: { id },
+      select: { guestId: true },
+    });
+    if (!current) throw new NotFoundException('Memory not found');
+    if (current.guestId !== guest.id) {
+      throw new ForbiddenException('Guests can delete only their own memories');
+    }
+    await this.prisma.memory.delete({ where: { id } });
+    return { deleted: true };
+  }
+
+  async assertGuestUploadKey(token: string, key: string): Promise<void> {
+    const guest = await this.findGuest(token);
+    if (
+      key.length > 512 ||
+      !/^[A-Za-z0-9._/-]+$/.test(key) ||
+      key.split('/').some((segment) => segment === '.' || segment === '..') ||
+      !this.isGuestObjectKey(guest.id, key)
+    ) {
+      throw new ForbiddenException('Upload key is outside this guest account');
+    }
+  }
+
+  async assertGuestDeleteKey(token: string, key: string): Promise<void> {
+    const guest = await this.findGuest(token);
+    if (!this.isGuestObjectKey(guest.id, key)) {
+      throw new ForbiddenException('Delete key is outside this guest account');
+    }
+  }
+
+  private requiredText(input: Record<string, unknown>, field: string): string {
+    const value = input[field];
+    if (typeof value !== 'string' || value.trim().length === 0) {
+      throw new BadRequestException(`${field} is required`);
+    }
+    return value.trim();
+  }
+
+  private optionalText(input: Record<string, unknown>, field: string): string | null {
+    const value = input[field];
+    if (value == null) return null;
+    if (typeof value !== 'string') throw new BadRequestException(`${field} must be text`);
+    return value.trim() || null;
+  }
+
+  private assertGuestObjectUrl(guestId: string, bucket: 'memories' | 'wishPostImage', raw: string) {
+    let key = raw;
+    try {
+      const path = new URL(raw, 'https://wedconnect.invalid').pathname;
+      const marker = '/storage/download/';
+      const index = path.indexOf(marker);
+      if (index >= 0) key = decodeURIComponent(path.slice(index + marker.length));
+      else key = decodeURIComponent(path.replace(/^\/+/, ''));
+    } catch {}
+    if (!this.isGuestObjectKey(guestId, key) || !key.startsWith(`${bucket}/`)) {
+      throw new ForbiddenException('Image must be uploaded under this guest account');
+    }
+  }
+
+  private isGuestObjectKey(guestId: string, key: string): boolean {
+    return (
+      key.startsWith(`memories/memory_${guestId}_`) ||
+      key.startsWith(`wishPostImage/wish_${guestId}_`)
+    );
   }
 
   async canReadStorageObject(token: string, requestedKey: string): Promise<boolean> {

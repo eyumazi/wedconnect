@@ -1,11 +1,14 @@
 import {
   Body,
+  BadRequestException,
   Controller,
+  Delete,
   Get,
   Headers,
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Res,
   UseGuards,
@@ -45,6 +48,69 @@ export class GuestInvitationController {
     return this.invitations.wishes(token);
   }
 
+  @Post('memories')
+  createMemory(
+    @Headers('x-guest-invitation') token: string,
+    @Body() input: Record<string, unknown>,
+  ) {
+    return this.invitations.createMemory(token, input);
+  }
+
+  @Patch('memories/:id')
+  updateMemory(
+    @Headers('x-guest-invitation') token: string,
+    @Param('id') id: string,
+    @Body() input: Record<string, unknown>,
+  ) {
+    return this.invitations.updateMemory(token, id, input);
+  }
+
+  @Delete('memories/:id')
+  deleteMemory(
+    @Headers('x-guest-invitation') token: string,
+    @Param('id') id: string,
+  ) {
+    return this.invitations.deleteMemory(token, id);
+  }
+
+  @Post('sign-board-wishes')
+  createWish(
+    @Headers('x-guest-invitation') token: string,
+    @Body() input: Record<string, unknown>,
+  ) {
+    return this.invitations.createWish(token, input);
+  }
+
+  @Patch('sign-board-wishes/:id')
+  updateWish(
+    @Headers('x-guest-invitation') token: string,
+    @Param('id') id: string,
+    @Body() input: Record<string, unknown>,
+  ) {
+    return this.invitations.updateWish(token, id, input);
+  }
+
+  @Delete('sign-board-wishes/:id')
+  deleteWish(
+    @Headers('x-guest-invitation') token: string,
+    @Param('id') id: string,
+  ) {
+    return this.invitations.deleteWish(token, id);
+  }
+
+  @Post('storage-upload')
+  async upload(
+    @Headers('x-guest-invitation') token: string,
+    @Body() input: { key?: string; contentType?: string },
+  ) {
+    if (!input.key || !input.contentType) {
+      throw new BadRequestException('key and contentType are required');
+    }
+    await this.invitations.assertGuestUploadKey(token, input.key);
+    const url = await this.storage.getPresignedUploadUrl(input.key, input.contentType);
+    return { url, key: input.key };
+  }
+
   @Get('storage/*key')
   async download(
     @Param('key') rawKey: string | string[],
@@ -59,5 +125,16 @@ export class GuestInvitationController {
     }
     const signedUrl = await this.storage.getPresignedDownloadUrl(key);
     response.redirect(HttpStatus.FOUND, signedUrl);
+  }
+
+  @Delete('storage/*key')
+  async deleteStorage(
+    @Param('key') rawKey: string | string[],
+    @Headers('x-guest-invitation') token: string,
+  ) {
+    const key = Array.isArray(rawKey) ? rawKey.join('/') : rawKey;
+    await this.invitations.assertGuestDeleteKey(token, key);
+    await this.storage.deleteFile(key);
+    return { deleted: true };
   }
 }

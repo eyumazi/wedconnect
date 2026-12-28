@@ -140,6 +140,7 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
       backgroundColor: Colors.transparent,
       builder: (_) => _AddMemoryOverlay(
         guestId: widget.guestId!,
+        guestToken: widget.guestToken,
         onMemorySubmitted: () {
           // Refresh memories when form is closed
           setState(() {
@@ -185,24 +186,21 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
     if (shouldDelete != true) return;
 
     try {
-      // First verify this memory belongs to the current guest
-      final memory = await backend
-          .from('memories')
-          .select('guest_id')
-          .eq('id', memoryId)
-          .single();
-
-      if (memory['guest_id'] != widget.guestId) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('You can only delete your own memories.'),
-            backgroundColor: Colors.red,
-          ),
+      final guestToken = widget.guestToken;
+      if (guestToken == null) {
+        throw const BackendAuthException(
+          'Scan your invitation again to continue.',
         );
-        return;
       }
-
-      await backend.from('memories').delete().eq('id', memoryId);
+      final response = await backend.request(
+        'DELETE',
+        '/guest-invitations/memories/$memoryId',
+        authenticated: false,
+        headers: {'X-Guest-Invitation': guestToken},
+      );
+      if (response.statusCode >= 300) {
+        throw BackendAuthException(BackendClient.errorMessage(response));
+      }
 
       setState(() {
         _memoriesFuture = _fetchAllMemoriesForCurrentWedding();
@@ -721,9 +719,14 @@ class _PhotoWallScreenState extends State<PhotoWallScreen> {
 
 class _AddMemoryOverlay extends StatefulWidget {
   final String guestId;
+  final String? guestToken;
   final VoidCallback? onMemorySubmitted;
 
-  const _AddMemoryOverlay({required this.guestId, this.onMemorySubmitted});
+  const _AddMemoryOverlay({
+    required this.guestId,
+    this.guestToken,
+    this.onMemorySubmitted,
+  });
 
   @override
   State<_AddMemoryOverlay> createState() => _AddMemoryOverlayState();
@@ -746,6 +749,7 @@ class _AddMemoryOverlayState extends State<_AddMemoryOverlay> {
           path,
           image,
           fileOptions: const FileOptions(upsert: true),
+          guestToken: widget.guestToken,
         );
 
     return backend.storage.from('memories').getPublicUrl(path);
@@ -766,18 +770,32 @@ class _AddMemoryOverlayState extends State<_AddMemoryOverlay> {
 
     try {
       final backend = BackendClient.instance;
+      final guestToken = widget.guestToken;
+      if (guestToken == null) {
+        throw const BackendAuthException(
+          'Scan your invitation again to continue.',
+        );
+      }
 
       // Upload image
       final imageUrl = await _uploadMemoryImage(_selectedImage!);
 
       // Create memory record
-      await backend.from('memories').insert({
-        'guest_id': widget.guestId,
-        'image_url': imageUrl,
-        'caption': _captionController.text.trim().isNotEmpty
-            ? _captionController.text.trim()
-            : null,
-      });
+      final response = await backend.request(
+        'POST',
+        '/guest-invitations/memories',
+        authenticated: false,
+        headers: {'X-Guest-Invitation': guestToken},
+        body: {
+          'image_url': imageUrl,
+          'caption': _captionController.text.trim().isNotEmpty
+              ? _captionController.text.trim()
+              : null,
+        },
+      );
+      if (response.statusCode >= 300) {
+        throw BackendAuthException(BackendClient.errorMessage(response));
+      }
 
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
